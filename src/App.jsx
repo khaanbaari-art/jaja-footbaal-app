@@ -264,7 +264,8 @@ export default function App() {
       }
     };
     if (selectedCompetition.format === "groups_knockout") {
-      const groupCount = Math.max(1, Math.ceil(list.length / 4));
+      let groupCount = Math.max(2, Math.ceil(list.length / 4));
+      if (groupCount % 2) groupCount += 1;
       const groups = Array.from({ length: groupCount }, () => []);
       list.forEach((team, index) => {
         const band = Math.floor(index / groupCount);
@@ -285,13 +286,12 @@ export default function App() {
       }
     } else if (selectedCompetition.format === "knockout") {
       const bracketSize = 2 ** Math.ceil(Math.log2(list.length));
-      const byes = bracketSize - list.length;
-      const participants = list.slice(byes);
+      if (bracketSize !== list.length) { notify("برای قرعه‌کشی حذفی، تعداد تیم‌ها باید ۲، ۴، ۸، ۱۶ یا ۳۲ باشد."); return; }
+      const participants = list;
       for (let i = 0; i < participants.length; i += 2) {
         const when = new Date(base); when.setDate(base.getDate() + i / 2);
-        fixtures.push({ competition_id: selectedCompetition.id, home_team_id: participants[i].id, away_team_id: participants[i + 1].id, round_name: "مرحله حذفی - دور اول", match_number: fixtures.length + 1, match_date: when.toISOString(), venue, status: "scheduled", created_by: user.id });
+        fixtures.push({ competition_id: selectedCompetition.id, home_team_id: participants[i].id, away_team_id: participants[i + 1].id, round_name: "حذفی - " + (participants.length === 2 ? "فینال" : participants.length === 4 ? "نیمه‌نهایی" : participants.length === 8 ? "یک‌چهارم نهایی" : participants.length === 16 ? "یک‌هشتم نهایی" : "دور اول"), match_number: fixtures.length + 1, match_date: when.toISOString(), venue, status: "scheduled", created_by: user.id });
       }
-      if (byes) notify(byes + " تیم در دور اول استراحت دارند و به مرحله بعد می‌روند.");
     } else {
       makeRoundRobin(list);
     }
@@ -305,16 +305,16 @@ export default function App() {
   const generateKnockoutFromGroups = async () => {
     if (!user || !selectedCompetition || standings.length < 4) { notify("برای ساخت مرحله حذفی حداقل چهار تیم لازم است."); return; }
     const groupNames = [...new Set(standings.map(r => r.group_name).filter(Boolean))].sort();
-    if (groupNames.length < 2) { notify("ابتدا قرعه‌کشی گروهی را انجام بده."); return; }
+    if (groupNames.length < 2 || groupNames.length % 2) { notify("برای ساخت مرحله حذفی باید تعداد گروه‌ها زوج و حداقل دو گروه باشد."); return; }
     const currentGroupMatches = matches.filter(m => m.competition_id === selectedCompetition.id && (m.round_name || "").startsWith("مرحله گروهی"));
     if (!currentGroupMatches.length || currentGroupMatches.some(m => m.status !== "finished")) { notify("ابتدا تمام مسابقات مرحله گروهی را نهایی کن."); return; }
-    if (matches.some(m => m.competition_id === selectedCompetition.id && (m.round_name || "").includes("حذفی"))) { notify("مرحله حذفی قبلاً ساخته شده است."); return; }
+    if (matches.some(m => m.competition_id === selectedCompetition.id && (m.round_name || "").startsWith("حذفی"))) { notify("مرحله حذفی قبلاً ساخته شده است."); return; }
     const qualifiers = groupNames.map(name => standings.filter(r => r.group_name === name).sort((a,b) => b.points-a.points || b.goal_difference-a.goal_difference || b.goals_for-a.goals_for).slice(0,2));
     if (qualifiers.some(g => g.length < 2)) { notify("در هر گروه باید حداقل دو تیم وجود داشته باشد."); return; }
     const fixtures = [];
     for (let i = 0; i + 1 < qualifiers.length; i += 2) {
       const a = qualifiers[i], b = qualifiers[i + 1];
-      fixtures.push({ competition_id:selectedCompetition.id, home_team_id:a[0].team_id, away_team_id:b[1].team_id, round_name:"مرحله حذفی - دور اول", match_number:fixtures.length+1, match_date:new Date().toISOString(), venue:selectedCompetition.venue || null, status:"scheduled", created_by:user.id });
+      fixtures.push({ competition_id:selectedCompetition.id, home_team_id:a[0].team_id, away_team_id:b[1].team_id, round_name:"حذفی - " + (qualifiers.length * 2 === 4 ? "نیمه‌نهایی" : qualifiers.length * 2 === 8 ? "یک‌چهارم نهایی" : "دور اول"), match_number:fixtures.length+1, match_date:new Date().toISOString(), venue:selectedCompetition.venue || null, status:"scheduled", created_by:user.id });
       fixtures.push({ competition_id:selectedCompetition.id, home_team_id:b[0].team_id, away_team_id:a[1].team_id, round_name:"مرحله حذفی - دور اول", match_number:fixtures.length+1, match_date:new Date().toISOString(), venue:selectedCompetition.venue || null, status:"scheduled", created_by:user.id });
     }
     const { error } = await supabase.from("matches").insert(fixtures);
@@ -335,7 +335,7 @@ export default function App() {
       winners.push(m.home_score > m.away_score ? m.home_team_id : m.away_team_id);
     }
     if (winners.length < 2) { notify("رقابت به فینال رسیده یا تیم کافی برای مرحله بعد وجود ندارد."); return; }
-    const nextName = winners.length === 2 ? "فینال" : winners.length === 4 ? "نیمه‌نهایی" : winners.length === 8 ? "یک‌چهارم نهایی" : "مرحله حذفی - دور بعدی";
+    const nextName = "حذفی - " + (winners.length === 2 ? "فینال" : winners.length === 4 ? "نیمه‌نهایی" : winners.length === 8 ? "یک‌چهارم نهایی" : "دور بعدی");
     const fixtures = [];
     for (let i = 0; i + 1 < winners.length; i += 2) {
       fixtures.push({ competition_id:selectedCompetition.id, home_team_id:winners[i], away_team_id:winners[i+1], round_name:nextName, match_number:i/2+1, match_date:new Date().toISOString(), venue:selectedCompetition.venue || null, status:"scheduled", created_by:user.id });
@@ -428,6 +428,8 @@ export default function App() {
             {canManageCompetition && <div className="panel inline-form"><Field label="افزودن تیم به رقابت"><select defaultValue="" onChange={e => { addTeamToCompetition(e.target.value); e.target.value = ""; }}><option value="">انتخاب تیم از فهرست تیم‌ها</option>{myTeams.filter(t => !registeredTeams.some(x => x.team?.id === t.id)).map(t => <option key={t.id} value={t.id}>{t.name}</option>)}</select></Field></div>}
             {registeredTeams.length ? <div className="registered-team-grid">{registeredTeams.map(row => <div className="registered-team" key={row.id}><span className="team-card-icon"><Shield size={21}/></span><div><strong>{row.team?.name}</strong><small>{row.group_name || "بدون گروه"} · {row.team?.city || "—"}</small></div>{canManageCompetition && <button className="delete-button" onClick={() => removeTeamFromCompetition(row)}><Trash2 size={15}/></button>}</div>)}</div> : <Empty icon={Users} title="تیمی به این رقابت اضافه نشده" detail="ابتدا تیم‌ها را در بخش مدیریت تیم‌ها بساز و سپس به این رقابت اضافه کن." action={<button className="primary-button" onClick={() => setActive("teams")}>رفتن به تیم‌ها</button>}/>}
             {canManageCompetition && <Panel className="fixture-panel"><div className="panel-heading"><div><span className="eyebrow">برنامه‌ریزی</span><h2>قرعه‌کشی لیگ دوره‌ای</h2></div><Shuffle size={20}/></div><p>برنامه رفت یک‌دوره‌ای به‌صورت خودکار ساخته می‌شود. در صورت فرد بودن تعداد تیم‌ها، هر هفته یک تیم استراحت دارد.</p><div className="form-two"><Field label="تاریخ شروع"><input type="date" value={fixtureDate} onChange={e=>setFixtureDate(e.target.value)}/></Field><Field label="زمین مسابقه"><input value={fixtureVenue} onChange={e=>setFixtureVenue(e.target.value)} placeholder="نام ورزشگاه"/></Field></div><button className="primary-button form-submit" disabled={registeredTeams.length < 2} onClick={generateFixtures}><Shuffle size={16}/> ساخت برنامه مسابقات</button></Panel>}
+            {canManageCompetition && selectedCompetition.format === "groups_knockout" && <button className="secondary-button stage-action" onClick={generateKnockoutFromGroups}><Trophy size={15}/> ساخت مرحله حذفی از تیم‌های برتر گروه‌ها</button>}
+            {canManageCompetition && matches.some(m => m.competition_id === selectedCompetition.id && (m.round_name || "").startsWith("حذفی")) && <button className="secondary-button stage-action" onClick={generateNextKnockoutRound}><ChevronLeft size={15}/> ساخت مرحله بعدی حذفی</button>}
             <div className="section-heading"><div><span className="eyebrow">رده‌بندی زنده</span><h2>جدول رقابت</h2></div></div>
             <StandingsTable rows={standings}/>
             <div className="section-heading"><div><span className="eyebrow">آمار بازیکنان</span><h2>برترین گلزنان</h2></div></div>
