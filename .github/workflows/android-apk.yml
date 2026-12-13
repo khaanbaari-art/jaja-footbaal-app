@@ -54,6 +54,9 @@ jobs:
             }
           }
           NODE
+          # Force Android to use the generated PNG launcher icons instead of Capacitor's default adaptive-icon XML.
+          rm -f android/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml
+          rm -f android/app/src/main/res/mipmap-anydpi-v26/ic_launcher_round.xml
       - name: Cache Gradle packages
         uses: actions/cache@v4
         with:
