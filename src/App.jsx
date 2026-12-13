@@ -44,6 +44,7 @@ export default function App() {
   const [isPlatformAdmin, setIsPlatformAdmin] = useState(false);
   const [competitionRole, setCompetitionRole] = useState(null);
   const [teamRole, setTeamRole] = useState(null);
+  const [managedTeamIds, setManagedTeamIds] = useState([]);
   const [matchRole, setMatchRole] = useState(null);
   const [authReady, setAuthReady] = useState(false);
   const [authBusy, setAuthBusy] = useState(false);
@@ -137,6 +138,14 @@ export default function App() {
     });
     return () => { alive = false; };
   }, [user?.id, selectedCompetition?.id]);
+  useEffect(() => {
+    let alive = true;
+    if (!user) { setManagedTeamIds([]); return; }
+    supabase.from("team_memberships").select("team_id").eq("user_id", user.id).then(({ data }) => {
+      if (alive) setManagedTeamIds((data || []).map(row => row.team_id));
+    });
+    return () => { alive = false; };
+  }, [user?.id]);
   useEffect(() => {
     let alive = true;
     if (!user || !selectedTeam) { setTeamRole(null); return; }
@@ -396,7 +405,7 @@ export default function App() {
     else { notify("خبر منتشر شد."); setNewsForm({ title: "", body: "" }); }
   };
 
-  const myTeams = useMemo(() => teams.filter(t => isPlatformAdmin || t.created_by === user?.id), [teams, user?.id, isPlatformAdmin]);
+  const myTeams = useMemo(() => teams.filter(t => isPlatformAdmin || t.created_by === user?.id || managedTeamIds.includes(t.id)), [teams, user?.id, isPlatformAdmin, managedTeamIds]);
   const filteredTeams = useMemo(() => teams.filter(t => (t.name || "").toLowerCase().includes(teamSearch.trim().toLowerCase())), [teams, teamSearch]);
   const filteredCompetitions = useMemo(() => competitions.filter(c => (c.title || "").toLowerCase().includes(competitionSearch.trim().toLowerCase())), [competitions, competitionSearch]);
   const filteredMatches = useMemo(() => matches.filter(m => matchFilter === "all" || m.status === matchFilter), [matches, matchFilter]);
