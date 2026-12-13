@@ -245,23 +245,104 @@ export default function App() {
     const existing = matches.filter(m => m.competition_id === selectedCompetition.id);
     if (existing.length && !window.confirm("برای این رقابت مسابقه ثبت شده است. برنامه جدید اضافه شود؟")) return;
     const list = registeredTeams.map(x => x.team).filter(Boolean);
-    const rotation = [...list];
-    if (rotation.length % 2) rotation.push(null);
-    const rounds = rotation.length - 1;
-    const fixtures = [];
     const base = fixtureDate ? new Date(fixtureDate + "T16:00:00") : new Date();
-    for (let r = 0; r < rounds; r++) {
-      for (let i = 0; i < rotation.length / 2; i++) {
-        const a = rotation[i], b = rotation[rotation.length - 1 - i];
-        if (!a || !b) continue;
-        const home = r % 2 === 0 ? a : b, away = r % 2 === 0 ? b : a;
-        const when = new Date(base); when.setDate(base.getDate() + r * 3 + i);
-        fixtures.push({ competition_id: selectedCompetition.id, home_team_id: home.id, away_team_id: away.id, round_name: "هفته " + (r + 1), match_number: fixtures.length + 1, match_date: when.toISOString(), venue: fixtureVenue.trim() || selectedCompetition.venue || null, status: "scheduled", created_by: user.id });
+    const venue = fixtureVenue.trim() || selectedCompetition.venue || null;
+    const fixtures = [];
+    const makeRoundRobin = (items, groupName = null, prefix = "") => {
+      const rotation = [...items];
+      if (rotation.length % 2) rotation.push(null);
+      const rounds = rotation.length - 1;
+      for (let r = 0; r < rounds; r++) {
+        for (let i = 0; i < rotation.length / 2; i++) {
+          const a = rotation[i], b = rotation[rotation.length - 1 - i];
+          if (!a || !b) continue;
+          const home = r % 2 === 0 ? a : b, away = r % 2 === 0 ? b : a;
+          const when = new Date(base); when.setDate(base.getDate() + r * 3 + i + fixtures.length);
+          fixtures.push({ competition_id: selectedCompetition.id, home_team_id: home.id, away_team_id: away.id, round_name: prefix + "هفته " + (r + 1), group_name: groupName, match_number: fixtures.length + 1, match_date: when.toISOString(), venue, status: "scheduled", created_by: user.id });
+        }
+        rotation.splice(1, 0, rotation.pop());
       }
+    };
+    if (selectedCompetition.format === "groups_knockout") {
+      const groupCount = Math.max(1, Math.ceil(list.length / 4));
+      const groups = Array.from({ length: groupCount }, () => []);
+      list.forEach((team, index) => {
+        const band = Math.floor(index / groupCount);
+        const offset = index % groupCount;
+        const groupIndex = band % 2 === 0 ? offset : groupCount - 1 - offset;
+        groups[groupIndex].push(team);
+      });
+      const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+      for (let i = 0; i < groups.length; i++) {
+        const groupName = "گروه " + (alphabet[i] || (i + 1));
+        for (const row of registeredTeams) {
+          if (groups[i].some(t => t.id === row.team?.id)) {
+            const { error } = await supabase.from("competition_teams").update({ group_name: groupName }).eq("id", row.id);
+            if (error) { notify("تخصیص گروه ناموفق بود: " + error.message); return; }
+          }
+        }
+        makeRoundRobin(groups[i], groupName, "مرحله گروهی - ");
+      }
+    } else if (selectedCompetition.format === "knockout") {
+      const bracketSize = 2 ** Math.ceil(Math.log2(list.length));
+      const byes = bracketSize - list.length;
+      const participants = list.slice(byes);
+      for (let i = 0; i < participants.length; i += 2) {
+        const when = new Date(base); when.setDate(base.getDate() + i / 2);
+        fixtures.push({ competition_id: selectedCompetition.id, home_team_id: participants[i].id, away_team_id: participants[i + 1].id, round_name: "مرحله حذفی - دور اول", match_number: fixtures.length + 1, match_date: when.toISOString(), venue, status: "scheduled", created_by: user.id });
+      }
+      if (byes) notify(byes + " تیم در دور اول استراحت دارند و به مرحله بعد می‌روند.");
+    } else {
+      makeRoundRobin(list);
     }
+    if (!fixtures.length) { notify("برای این تعداد تیم مسابقه‌ای ساخته نشد."); return; }
     const { error } = await supabase.from("matches").insert(fixtures);
     if (error) { notify("ساخت برنامه بازی‌ها ناموفق بود: " + error.message); return; }
     notify(fixtures.length + " مسابقه ساخته شد."); await loadData();
+    await loadCompetitionDetails(selectedCompetition);
+  };
+
+  const generateKnockoutFromGroups = async () => {
+    if (!user || !selectedCompetition || standings.length < 4) { notify("برای ساخت مرحله حذفی حداقل چهار تیم لازم است."); return; }
+    const groupNames = [...new Set(standings.map(r => r.group_name).filter(Boolean))].sort();
+    if (groupNames.length < 2) { notify("ابتدا قرعه‌کشی گروهی را انجام بده."); return; }
+    const currentGroupMatches = matches.filter(m => m.competition_id === selectedCompetition.id && (m.round_name || "").startsWith("مرحله گروهی"));
+    if (!currentGroupMatches.length || currentGroupMatches.some(m => m.status !== "finished")) { notify("ابتدا تمام مسابقات مرحله گروهی را نهایی کن."); return; }
+    if (matches.some(m => m.competition_id === selectedCompetition.id && (m.round_name || "").includes("حذفی"))) { notify("مرحله حذفی قبلاً ساخته شده است."); return; }
+    const qualifiers = groupNames.map(name => standings.filter(r => r.group_name === name).sort((a,b) => b.points-a.points || b.goal_difference-a.goal_difference || b.goals_for-a.goals_for).slice(0,2));
+    if (qualifiers.some(g => g.length < 2)) { notify("در هر گروه باید حداقل دو تیم وجود داشته باشد."); return; }
+    const fixtures = [];
+    for (let i = 0; i + 1 < qualifiers.length; i += 2) {
+      const a = qualifiers[i], b = qualifiers[i + 1];
+      fixtures.push({ competition_id:selectedCompetition.id, home_team_id:a[0].team_id, away_team_id:b[1].team_id, round_name:"مرحله حذفی - دور اول", match_number:fixtures.length+1, match_date:new Date().toISOString(), venue:selectedCompetition.venue || null, status:"scheduled", created_by:user.id });
+      fixtures.push({ competition_id:selectedCompetition.id, home_team_id:b[0].team_id, away_team_id:a[1].team_id, round_name:"مرحله حذفی - دور اول", match_number:fixtures.length+1, match_date:new Date().toISOString(), venue:selectedCompetition.venue || null, status:"scheduled", created_by:user.id });
+    }
+    const { error } = await supabase.from("matches").insert(fixtures);
+    if (error) { notify("ساخت مرحله حذفی ناموفق بود: " + error.message); return; }
+    notify("مرحله حذفی ساخته شد."); await loadData();
+  };
+
+  const generateNextKnockoutRound = async () => {
+    if (!user || !selectedCompetition) return;
+    const knockout = matches.filter(m => m.competition_id === selectedCompetition.id && (m.round_name || "").includes("حذفی"));
+    if (!knockout.length) { notify("هنوز مرحله حذفی ساخته نشده است."); return; }
+    const latestName = [...new Set(knockout.map(m => m.round_name))].slice(-1)[0];
+    const latest = knockout.filter(m => m.round_name === latestName);
+    if (latest.some(m => m.status !== "finished")) { notify("ابتدا تمام بازی‌های این مرحله را نهایی کن."); return; }
+    const winners = [];
+    for (const m of latest) {
+      if (m.home_score === m.away_score) { notify("یک بازی مساوی است؛ برای تعیین برنده نتیجه نهایی را اصلاح کن."); return; }
+      winners.push(m.home_score > m.away_score ? m.home_team_id : m.away_team_id);
+    }
+    if (winners.length < 2) { notify("رقابت به فینال رسیده یا تیم کافی برای مرحله بعد وجود ندارد."); return; }
+    const nextName = winners.length === 2 ? "فینال" : winners.length === 4 ? "نیمه‌نهایی" : winners.length === 8 ? "یک‌چهارم نهایی" : "مرحله حذفی - دور بعدی";
+    const fixtures = [];
+    for (let i = 0; i + 1 < winners.length; i += 2) {
+      fixtures.push({ competition_id:selectedCompetition.id, home_team_id:winners[i], away_team_id:winners[i+1], round_name:nextName, match_number:i/2+1, match_date:new Date().toISOString(), venue:selectedCompetition.venue || null, status:"scheduled", created_by:user.id });
+    }
+    const { error } = await supabase.from("matches").insert(fixtures);
+    if (error) { notify("ساخت مرحله بعدی ناموفق بود: " + error.message); return; }
+    notify("برنامه " + nextName + " ساخته شد."); await loadData();
   };
   const saveMatchResult = async e => {
     e.preventDefault(); if (!user || !selectedMatch) return;
