@@ -264,8 +264,9 @@ export default function App() {
       }
     };
     if (selectedCompetition.format === "groups_knockout") {
-      let groupCount = Math.max(2, Math.ceil(list.length / 4));
-      if (groupCount % 2) groupCount += 1;
+      if (list.length < 4 || list.length > 40) { notify("برای فرمت گروهی و حذفی، تعداد تیم‌ها باید بین ۴ تا ۴۰ باشد."); return; }
+      let groupCount = 2;
+      while (Math.ceil(list.length / groupCount) > 5 && groupCount < 8) groupCount *= 2;
       const groups = Array.from({ length: groupCount }, () => []);
       list.forEach((team, index) => {
         const band = Math.floor(index / groupCount);
@@ -305,17 +306,18 @@ export default function App() {
   const generateKnockoutFromGroups = async () => {
     if (!user || !selectedCompetition || standings.length < 4) { notify("برای ساخت مرحله حذفی حداقل چهار تیم لازم است."); return; }
     const groupNames = [...new Set(standings.map(r => r.group_name).filter(Boolean))].sort();
-    if (groupNames.length < 2 || groupNames.length % 2) { notify("برای ساخت مرحله حذفی باید تعداد گروه‌ها زوج و حداقل دو گروه باشد."); return; }
+    if (![2,4,8].includes(groupNames.length)) { notify("تعداد گروه‌ها برای صعود مستقیم باید ۲، ۴ یا ۸ باشد."); return; }
     const currentGroupMatches = matches.filter(m => m.competition_id === selectedCompetition.id && (m.round_name || "").startsWith("مرحله گروهی"));
     if (!currentGroupMatches.length || currentGroupMatches.some(m => m.status !== "finished")) { notify("ابتدا تمام مسابقات مرحله گروهی را نهایی کن."); return; }
     if (matches.some(m => m.competition_id === selectedCompetition.id && (m.round_name || "").startsWith("حذفی"))) { notify("مرحله حذفی قبلاً ساخته شده است."); return; }
     const qualifiers = groupNames.map(name => standings.filter(r => r.group_name === name).sort((a,b) => b.points-a.points || b.goal_difference-a.goal_difference || b.goals_for-a.goals_for).slice(0,2));
     if (qualifiers.some(g => g.length < 2)) { notify("در هر گروه باید حداقل دو تیم وجود داشته باشد."); return; }
     const fixtures = [];
+    const firstKnockoutStage = qualifiers.length * 2 === 4 ? "حذفی - نیمه‌نهایی" : qualifiers.length * 2 === 8 ? "حذفی - یک‌چهارم نهایی" : "حذفی - یک‌هشتم نهایی";
     for (let i = 0; i + 1 < qualifiers.length; i += 2) {
       const a = qualifiers[i], b = qualifiers[i + 1];
       fixtures.push({ competition_id:selectedCompetition.id, home_team_id:a[0].team_id, away_team_id:b[1].team_id, round_name:"حذفی - " + (qualifiers.length * 2 === 4 ? "نیمه‌نهایی" : qualifiers.length * 2 === 8 ? "یک‌چهارم نهایی" : "دور اول"), match_number:fixtures.length+1, match_date:new Date().toISOString(), venue:selectedCompetition.venue || null, status:"scheduled", created_by:user.id });
-      fixtures.push({ competition_id:selectedCompetition.id, home_team_id:b[0].team_id, away_team_id:a[1].team_id, round_name:"مرحله حذفی - دور اول", match_number:fixtures.length+1, match_date:new Date().toISOString(), venue:selectedCompetition.venue || null, status:"scheduled", created_by:user.id });
+      fixtures.push({ competition_id:selectedCompetition.id, home_team_id:b[0].team_id, away_team_id:a[1].team_id, round_name:firstKnockoutStage, match_number:fixtures.length+1, match_date:new Date().toISOString(), venue:selectedCompetition.venue || null, status:"scheduled", created_by:user.id });
     }
     const { error } = await supabase.from("matches").insert(fixtures);
     if (error) { notify("ساخت مرحله حذفی ناموفق بود: " + error.message); return; }
@@ -324,9 +326,10 @@ export default function App() {
 
   const generateNextKnockoutRound = async () => {
     if (!user || !selectedCompetition) return;
-    const knockout = matches.filter(m => m.competition_id === selectedCompetition.id && (m.round_name || "").includes("حذفی"));
+    const knockout = matches.filter(m => m.competition_id === selectedCompetition.id && (m.round_name || "").startsWith("حذفی"));
     if (!knockout.length) { notify("هنوز مرحله حذفی ساخته نشده است."); return; }
-    const latestName = [...new Set(knockout.map(m => m.round_name))].slice(-1)[0];
+    const stageOrder = ["حذفی - دور اول","حذفی - یک‌هشتم نهایی","حذفی - یک‌چهارم نهایی","حذفی - نیمه‌نهایی","حذفی - فینال"];
+    const latestName = stageOrder.filter(name => knockout.some(m => m.round_name === name)).slice(-1)[0] || [...new Set(knockout.map(m => m.round_name))].slice(-1)[0];
     const latest = knockout.filter(m => m.round_name === latestName);
     if (latest.some(m => m.status !== "finished")) { notify("ابتدا تمام بازی‌های این مرحله را نهایی کن."); return; }
     const winners = [];
