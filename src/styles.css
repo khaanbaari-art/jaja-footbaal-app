@@ -94,3 +94,38 @@
 .news-list{display:grid;gap:10px}.news-item{padding:10px 0;border-bottom:1px solid var(--border)}.news-item:last-child{border-bottom:0;padding-bottom:0}.news-item strong{font-size:11px}.news-item p{font-size:10px;line-height:1.9;color:var(--muted);margin:4px 0}.news-item small{font-size:9px;color:var(--accent)}
 
 .admin-users-panel .search-box{margin:8px 0 12px}.admin-user-list{display:grid;gap:8px;max-height:420px;overflow:auto}.admin-user-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 0;border-bottom:1px solid var(--border)}.admin-user-copy{min-width:0;flex:1}.admin-user-copy strong,.admin-user-copy small,.admin-user-copy code{display:block;overflow-wrap:anywhere}.admin-user-copy strong{font-size:11px}.admin-user-copy small{font-size:9px;color:var(--muted);margin:2px 0}.admin-user-copy code{font-size:8px;color:var(--muted);direction:ltr;text-align:right;user-select:all}.admin-user-actions{display:flex;flex-direction:column;align-items:flex-end;gap:5px;flex-shrink:0}.admin-user-actions .secondary-button{padding:6px 10px;font-size:9px}.user-status{font-size:9px;border-radius:15px;padding:4px 8px}.user-status.active{background:#e2f5e9;color:#26764a}.user-status.suspended{background:#fbe7e7;color:#b34444}.app-shell[data-mode="dark"] .user-status.active{background:#244b35;color:#9de2b2}.app-shell[data-mode="dark"] .user-status.suspended{background:#512d30;color:#f0a6aa}
+
+/* Modern global navigation and touch targets */
+.topbar{height:86px;padding:0 22px;backdrop-filter:blur(18px)}
+.brand{gap:13px}.brand-mark{width:48px;height:48px;border-radius:16px}
+.brand strong{font-size:17px}.brand span{font-size:10px}
+.topbar-actions{display:flex;align-items:center;gap:12px}
+.icon-button{width:48px;height:48px;border-radius:15px}
+.icon-button svg{width:25px;height:25px}
+.online-indicator{font-size:11px}
+.feature-icon{width:48px;height:48px;border-radius:15px}
+.feature-icon svg,.metric-card svg,.team-card-icon svg,.competition-card-mark svg{width:25px;height:25px}
+.nav-item{min-height:66px;gap:5px}
+.nav-item svg{width:25px;height:25px;stroke-width:2.2}
+.nav-item span{font-size:10px}
+.bottom-nav{min-height:78px;padding:6px 8px max(7px,env(safe-area-inset-bottom))}
+.menu-grid{display:grid;gap:12px}
+.menu-card{width:100%;display:flex;align-items:center;gap:14px;text-align:right;border:1px solid var(--border);background:var(--surface);color:var(--text);border-radius:19px;padding:16px;box-shadow:0 7px 20px #173d2a0c;font-family:inherit}
+.menu-card>span:nth-child(2){flex:1;min-width:0}
+.menu-card strong,.menu-card small{display:block}
+.menu-card strong{font-size:14px}.menu-card small{font-size:11px;color:var(--muted);margin-top:4px}
+.menu-card-icon{width:52px;height:52px;border-radius:16px;display:grid;place-items:center;background:var(--accent-soft);color:var(--accent)}
+.menu-card>svg{color:var(--muted);width:23px;height:23px}
+.team-emblem{overflow:hidden}.team-emblem img{width:100%;height:100%;object-fit:cover;border-radius:inherit}
+.player-photo{width:46px;height:46px;border-radius:15px;object-fit:cover;flex-shrink:0}
+.lineup-player-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.lineup-player{display:flex;align-items:center;gap:8px;border:1px solid var(--border);border-radius:12px;padding:8px;background:var(--page);font-size:10px;min-width:0}
+.lineup-player input{accent-color:var(--accent)}
+.lineup-player span{width:30px;height:30px;border-radius:10px;background:var(--accent-soft);color:var(--accent);display:grid;place-items:center;overflow:hidden;flex-shrink:0}
+.lineup-player img,.official-lineup-list img{width:100%;height:100%;object-fit:cover}
+.lineup-player b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.official-lineup-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.official-lineup-list span{display:flex;align-items:center;gap:8px;background:var(--soft);border-radius:12px;padding:8px;font-size:10px}
+.official-lineup-list img{width:30px;height:30px;border-radius:50%}
+input[type=file]{padding:10px;background:var(--page);border:1px dashed var(--border);border-radius:12px;color:var(--muted);font:11px 'Vazirmatn'}
+@media(min-width:640px){.app-shell{max-width:820px}.content{padding:24px 22px}.topbar{padding:0 26px}.lineup-player-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
