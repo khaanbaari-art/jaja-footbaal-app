@@ -86,3 +86,6 @@
 .app-shell[data-mode="dark"] .field-label input,.app-shell[data-mode="dark"] .field-label select,.app-shell[data-mode="dark"] .field-label textarea{background:var(--page);color:var(--text);border-color:var(--border)}
 .app-shell[data-mode="dark"] .competition-hero{background:linear-gradient(120deg,var(--accent-soft),var(--surface))}
 .app-shell[data-mode="dark"] .event-yellow_card{background:#4b3b1d;color:#f4d078}.app-shell[data-mode="dark"] .event-red_card{background:#512d30;color:#f0a6aa}
+
+.account-id{font-size:9px;line-height:1.8;color:var(--muted);overflow-wrap:anywhere;margin:6px 0 0}.account-id code{font-size:9px;color:var(--accent);direction:ltr;unicode-bidi:plaintext;user-select:all}
+.stage-action{width:100%;justify-content:center;margin-top:9px;min-height:40px}
