@@ -42,7 +42,7 @@ jobs:
       - name: Apply Jija Football launcher icon
         run: |
           npm install --no-save sharp
-          base64 -d resources/icon-exact.png.b64 > resources/icon-exact.png
+          base64 -d resources/icon-exact.png.b64 > resources/icon-exact.jpg
           node --input-type=module <<'NODE'
           import sharp from 'sharp';
           import { mkdir } from 'node:fs/promises';
@@ -51,7 +51,7 @@ jobs:
             const dir = `android/app/src/main/res/${folder}`;
             await mkdir(dir,{recursive:true});
             for (const name of ['ic_launcher.png','ic_launcher_round.png']) {
-              await sharp('resources/icon-exact.png').resize(size,size).png().toFile(`${dir}/${name}`);
+              await sharp('resources/icon-exact.jpg').resize(size,size).png().toFile(`${dir}/${name}`);
             }
           }
           NODE
