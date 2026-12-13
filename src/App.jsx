@@ -1,64 +1,103 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { supabase } from "./lib/supabase.js";
 import {
-  Trophy, CalendarDays, Users, Table2, Shuffle, Home, Menu, Bell,
-  ChevronLeft, Shield, Plus, Goal, UserRound, Sun, Moon, Palette, Check,
-  Search, UserPlus, ArrowRight, X, Trash2
+  Trophy, CalendarDays, Users, Table2, Shuffle, Home, Bell, ChevronLeft,
+  Shield, Plus, Goal, UserRound, Sun, Moon, Palette, Check, Search, UserPlus,
+  ArrowRight, X, Trash2, LogOut, MapPin, Clock3, Flag, Medal, Newspaper,
+  RefreshCw, Save, Settings, CircleDot, ClipboardList, Crown, Pencil, Eye
 } from "lucide-react";
 
-const sections = [
+const NAV = [
   { id: "home", title: "خانه", icon: Home },
+  { id: "competitions", title: "رقابت‌ها", icon: Trophy },
   { id: "matches", title: "مسابقات", icon: CalendarDays },
-  { id: "leagues", title: "لیگ‌ها", icon: Table2 },
-  { id: "cups", title: "جام‌ها", icon: Trophy },
   { id: "teams", title: "تیم‌ها", icon: Users },
+  { id: "stats", title: "جدول و آمار", icon: Table2 },
   { id: "account", title: "حساب", icon: UserRound }
 ];
-const tiles = [
-  { title: "مسابقات", subtitle: "برنامه و نتایج بازی‌ها", icon: CalendarDays, id: "matches" },
-  { title: "لیگ‌ها", subtitle: "جدول و امتیازات", icon: Table2, id: "leagues" },
-  { title: "جام‌ها", subtitle: "حذفی و گروهی", icon: Trophy, id: "cups" },
-  { title: "تیم‌ها", subtitle: "باشگاه‌ها و بازیکنان", icon: Users, id: "teams" },
-  { title: "قرعه‌کشی", subtitle: "ساخت گروه و جدول بازی", icon: Shuffle, id: "draw" },
-  { title: "آمار و گلزنان", subtitle: "عملکرد تیم‌ها و بازیکنان", icon: Goal, id: "stats" }
+const THEMES = [
+  { id: "green", name: "سبز", color: "#217447" }, { id: "blue", name: "آبی", color: "#2878c7" },
+  { id: "purple", name: "بنفش", color: "#7653b5" }, { id: "orange", name: "نارنجی", color: "#d47727" },
+  { id: "red", name: "قرمز", color: "#c64b50" }, { id: "teal", name: "فیروزه‌ای", color: "#168b89" },
+  { id: "navy", name: "سرمه‌ای", color: "#405a9a" }, { id: "rose", name: "صورتی", color: "#bd5b88" }
 ];
-const themes = [
-  { id: "green", name: "سبز", color: "#217447" },
-  { id: "blue", name: "آبی", color: "#2878c7" },
-  { id: "purple", name: "بنفش", color: "#7653b5" },
-  { id: "orange", name: "نارنجی", color: "#d47727" },
-  { id: "red", name: "قرمز", color: "#c64b50" },
-  { id: "teal", name: "فیروزه‌ای", color: "#168b89" },
-  { id: "navy", name: "سرمه‌ای", color: "#405a9a" },
-  { id: "rose", name: "صورتی", color: "#bd5b88" }
-];
-function readSetting(key, fallback) {
-  try { return localStorage.getItem(key) || fallback; } catch { return fallback; }
+const KIND_LABEL = { league: "لیگ", cup: "جام", friendly: "دوستانه", tournament: "تورنمنت", special: "ویژه" };
+const STATUS_LABEL = { draft: "پیش‌نویس", registration: "ثبت‌نام", active: "در جریان", completed: "پایان‌یافته", cancelled: "لغوشده" };
+const MATCH_LABEL = { scheduled: "برنامه‌ریزی‌شده", live: "زنده", finished: "پایان‌یافته", postponed: "به‌تعویق‌افتاده", cancelled: "لغوشده" };
+const EVENT_LABEL = { goal: "گل", own_goal: "گل‌به‌خودی", yellow_card: "کارت زرد", red_card: "کارت قرمز", substitution: "تعویض" };
+const dateLabel = value => value ? new Date(value).toLocaleDateString("fa-AF", { year: "numeric", month: "short", day: "numeric" }) : "تعیین نشده";
+const dateTimeLabel = value => value ? new Date(value).toLocaleString("fa-AF", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }) : "زمان تعیین نشده";
+const localSetting = (key, fallback) => { try { return localStorage.getItem(key) || fallback; } catch { return fallback; } };
+
+function Panel({ children, className = "" }) { return <section className={"panel " + className}>{children}</section>; }
+function PageTitle({ eyebrow, title, description, action }) {
+  return <div className="page-title"><div><span className="eyebrow">{eyebrow}</span><h1>{title}</h1><p>{description}</p></div>{action || null}</div>;
 }
+function Empty({ icon: Icon = ClipboardList, title, detail, action }) {
+  return <Panel className="empty-state"><div className="empty-icon"><Icon size={24}/></div><strong>{title}</strong><p>{detail}</p>{action || null}</Panel>;
+}
+function Field({ label, children }) { return <label className="field-label">{label}{children}</label>; }
+
 export default function App() {
   const [active, setActive] = useState("home");
   const [session, setSession] = useState(null);
   const [authReady, setAuthReady] = useState(false);
+  const [authBusy, setAuthBusy] = useState(false);
+  const [authMessage, setAuthMessage] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [fullName, setFullName] = useState("");
-  const [authBusy, setAuthBusy] = useState(false);
-  const [authMessage, setAuthMessage] = useState("");
-  const [dataBusy, setDataBusy] = useState(false);
-  const [mode, setMode] = useState(() => readSetting("jija-mode", "light"));
-  const [accent, setAccent] = useState(() => readSetting("jija-accent", "green"));
+  const [mode, setMode] = useState(() => localSetting("jija-mode", "light"));
+  const [accent, setAccent] = useState(() => localSetting("jija-accent", "green"));
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
   const [teams, setTeams] = useState([]);
+  const [competitions, setCompetitions] = useState([]);
+  const [matches, setMatches] = useState([]);
   const [selectedTeam, setSelectedTeam] = useState(null);
-  const [teamName, setTeamName] = useState("");
-  const [teamCity, setTeamCity] = useState("");
-  const [playerName, setPlayerName] = useState("");
-  const [playerNumber, setPlayerNumber] = useState("");
-  const [playerPosition, setPlayerPosition] = useState("مهاجم");
-  const [search, setSearch] = useState("");
+  const [selectedCompetition, setSelectedCompetition] = useState(null);
+  const [registeredTeams, setRegisteredTeams] = useState([]);
+  const [standings, setStandings] = useState([]);
+  const [scorers, setScorers] = useState([]);
+  const [events, setEvents] = useState([]);
+  const [selectedMatch, setSelectedMatch] = useState(null);
+  const [teamSearch, setTeamSearch] = useState("");
+  const [competitionSearch, setCompetitionSearch] = useState("");
+  const [matchFilter, setMatchFilter] = useState("all");
   const [showTeamForm, setShowTeamForm] = useState(false);
   const [showPlayerForm, setShowPlayerForm] = useState(false);
-  const activeTitle = sections.find(s => s.id === active)?.title || "خانه";
+  const [showCompetitionForm, setShowCompetitionForm] = useState(false);
+  const [showMatchForm, setShowMatchForm] = useState(false);
+  const [showRoleForm, setShowRoleForm] = useState(false);
+  const [teamForm, setTeamForm] = useState({ name: "", city: "" });
+  const [playerForm, setPlayerForm] = useState({ full_name: "", jersey_number: "", position: "مهاجم" });
+  const [competitionForm, setCompetitionForm] = useState({ title: "", kind: "league", format: "round_robin", season: "۱۴۰۵", city: "", venue: "", start_date: "", end_date: "", description: "", is_public: true });
+  const [fixtureDate, setFixtureDate] = useState("");
+  const [fixtureVenue, setFixtureVenue] = useState("");
+  const [matchForm, setMatchForm] = useState({ home_score: "0", away_score: "0", status: "finished", referee: "", notes: "" });
+  const [eventForm, setEventForm] = useState({ team_id: "", player_id: "", event_type: "goal", minute: "", notes: "" });
+  const [roleForm, setRoleForm] = useState({ user_id: "", role: "scorekeeper" });
+  const [teamRoleForm, setTeamRoleForm] = useState({ user_id: "", role: "manager" });
+  const [newsForm, setNewsForm] = useState({ title: "", body: "" });
   const user = session?.user || null;
+
+  const notify = useCallback((text) => { setMessage(text); setAuthMessage(""); }, []);
+  const loadData = useCallback(async () => {
+    setBusy(true);
+    const [teamRes, compRes, matchRes] = await Promise.all([
+      supabase.from("teams").select("id,name,city,logo_url,created_by,players(id,full_name,jersey_number,position,photo_url)").order("created_at", { ascending: false }),
+      supabase.from("competitions").select("*").order("created_at", { ascending: false }),
+      supabase.from("matches").select("id,competition_id,home_team_id,away_team_id,round_name,group_name,match_date,venue,referee,status,home_score,away_score,notes,home:teams!matches_home_team_id_fkey(id,name),away:teams!matches_away_team_id_fkey(id,name),competition:competitions(id,title,kind)").order("match_date", { ascending: true }).limit(200)
+    ]);
+    if (teamRes.error) setMessage("بارگذاری تیم‌ها: " + teamRes.error.message);
+    else setTeams((teamRes.data || []).map(t => ({ ...t, players: t.players || [] })));
+    if (compRes.error) setMessage("بارگذاری رقابت‌ها: " + compRes.error.message);
+    else setCompetitions(compRes.data || []);
+    if (matchRes.error) setMessage("بارگذاری مسابقات: " + matchRes.error.message);
+    else setMatches(matchRes.data || []);
+    setBusy(false);
+  }, []);
+
   useEffect(() => {
     let alive = true;
     supabase.auth.getSession().then(({ data, error }) => {
@@ -69,128 +108,297 @@ export default function App() {
     });
     const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, nextSession) => {
       setSession(nextSession);
+      setMessage("");
       setAuthMessage("");
     });
     return () => { alive = false; subscription.unsubscribe(); };
   }, []);
-  useEffect(() => {
-    let alive = true;
-    const loadTeams = async () => {
-      if (!user) { setTeams([]); setSelectedTeam(null); return; }
-      setDataBusy(true);
-      const { data, error } = await supabase.from("teams")
-        .select("id,name,city,players(id,full_name,jersey_number,position)")
-        .eq("created_by", user.id).order("created_at", { ascending: false });
-      if (!alive) return;
-      if (error) setAuthMessage(`بارگذاری تیم‌ها ناموفق بود: ${error.message}`);
-      else setTeams((data || []).map(t => ({ ...t, players: (t.players || []).map(p => ({ id:p.id, name:p.full_name, number:p.jersey_number, position:p.position })) })));
-      setDataBusy(false);
-    };
-    if (authReady) loadTeams();
-    return () => { alive = false; };
-  }, [user?.id, authReady]);
-  const changeMode = value => { setMode(value); try { localStorage.setItem("jija-mode", value); } catch {} };
-  const changeAccent = value => { setAccent(value); try { localStorage.setItem("jija-accent", value); } catch {} };
+  useEffect(() => { if (authReady) loadData(); }, [authReady, user?.id, loadData]);
+
+  const loadCompetitionDetails = useCallback(async (competition) => {
+    if (!competition) return;
+    setBusy(true);
+    const [teamRes, tableRes, scorerRes] = await Promise.all([
+      supabase.from("competition_teams").select("id,group_name,seed,team:teams(id,name,city,players(id,full_name,jersey_number,position))").eq("competition_id", competition.id).order("created_at"),
+      supabase.from("competition_standings").select("*").eq("competition_id", competition.id).order("points", { ascending: false }).order("goal_difference", { ascending: false }).order("goals_for", { ascending: false }),
+      supabase.from("competition_top_scorers").select("*").eq("competition_id", competition.id).order("goals", { ascending: false }).limit(30)
+    ]);
+    if (teamRes.error) notify("دریافت تیم‌های رقابت ناموفق بود: " + teamRes.error.message);
+    else setRegisteredTeams(teamRes.data || []);
+    if (tableRes.error) notify("دریافت جدول ناموفق بود: " + tableRes.error.message);
+    else setStandings(tableRes.data || []);
+    if (scorerRes.error) notify("دریافت گلزنان ناموفق بود: " + scorerRes.error.message);
+    else setScorers(scorerRes.data || []);
+    setBusy(false);
+  }, [notify]);
+
+  const openCompetition = async comp => {
+    setSelectedCompetition(comp);
+    setSelectedMatch(null);
+    setActive("competitions");
+    await loadCompetitionDetails(comp);
+  };
+  const loadMatchEvents = async match => {
+    setSelectedMatch(match);
+    const { data, error } = await supabase.from("match_events").select("id,event_type,minute,added_time,notes,team_id,player_id,team:teams(name),player:players(full_name)").eq("match_id", match.id).order("minute");
+    if (error) notify("دریافت رویدادهای بازی ناموفق بود: " + error.message);
+    else setEvents(data || []);
+    setMatchForm({ home_score: String(match.home_score ?? 0), away_score: String(match.away_score ?? 0), status: match.status, referee: match.referee || "", notes: match.notes || "" });
+    setActive("matches");
+  };
+
   const signIn = async e => {
-    e.preventDefault();
-    setAuthBusy(true); setAuthMessage("");
+    e.preventDefault(); setAuthBusy(true); setAuthMessage("");
     const { error } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
-    if (error) setAuthMessage(error.message);
-    else setAuthMessage("ورود موفق بود.");
+    setAuthMessage(error ? error.message : "ورود موفق بود.");
     setAuthBusy(false);
   };
   const signUp = async () => {
-    if (!email.trim() || password.length < 6) { setAuthMessage("ایمیل را وارد کن و رمز عبور حداقل ۶ حرفی بساز."); return; }
+    if (!email.trim() || password.length < 8) { setAuthMessage("ایمیل را وارد کن و رمز عبور حداقل ۸ حرفی بساز."); return; }
     setAuthBusy(true); setAuthMessage("");
     const { data, error } = await supabase.auth.signUp({ email: email.trim(), password, options: { data: { full_name: fullName.trim() } } });
-    if (error) setAuthMessage(error.message);
-    else setAuthMessage(data.session ? "حساب ساخته شد و وارد شدی." : "حساب ساخته شد؛ برای تأیید، ایمیل خود را بررسی کن.");
+    setAuthMessage(error ? error.message : (data.session ? "حساب ساخته شد و وارد شدی." : "حساب ساخته شد؛ برای تأیید، ایمیل خود را بررسی کن."));
     setAuthBusy(false);
   };
-  const signOut = async () => { const { error } = await supabase.auth.signOut(); if (error) setAuthMessage(error.message); else setAuthMessage("از حساب خارج شدی."); };
+  const signOut = async () => { const { error } = await supabase.auth.signOut(); if (error) setAuthMessage(error.message); else notify("از حساب خارج شدی."); };
+  const saveMode = value => { setMode(value); try { localStorage.setItem("jija-mode", value); } catch {} };
+  const saveAccent = value => { setAccent(value); try { localStorage.setItem("jija-accent", value); } catch {} };
+
   const addTeam = async e => {
-    e.preventDefault();
-    if (!teamName.trim() || !user) return;
-    const { data, error } = await supabase.from("teams").insert({ name: teamName.trim(), city: teamCity.trim() || null, created_by: user.id }).select("id,name,city").single();
-    if (error) { setAuthMessage(`ثبت تیم انجام نشد: ${error.message}`); return; }
-    setTeams(old => [{ ...data, players: [] }, ...old]); setTeamName(""); setTeamCity(""); setShowTeamForm(false); setAuthMessage("تیم در سرور ذخیره شد.");
+    e.preventDefault(); if (!user || !teamForm.name.trim()) return;
+    const { error } = await supabase.from("teams").insert({ name: teamForm.name.trim(), city: teamForm.city.trim() || null, created_by: user.id }).select("id").single();
+    if (error) { notify("ثبت تیم ناموفق بود: " + error.message); return; }
+    setShowTeamForm(false); setTeamForm({ name: "", city: "" }); notify("تیم با موفقیت ثبت شد."); await loadData();
   };
   const addPlayer = async e => {
-    e.preventDefault();
-    if (!playerName.trim() || !selectedTeam || !user) return;
-    const { data, error } = await supabase.from("players").insert({ team_id: selectedTeam.id, full_name: playerName.trim(), jersey_number: playerNumber ? Number(playerNumber) : null, position: playerPosition, created_by: user.id }).select("id,full_name,jersey_number,position").single();
-    if (error) { setAuthMessage(`ثبت بازیکن انجام نشد: ${error.message}`); return; }
-    const player = { id:data.id, name:data.full_name, number:data.jersey_number, position:data.position };
-    setTeams(old => old.map(t => t.id === selectedTeam.id ? { ...t, players: [...t.players, player] } : t));
-    setSelectedTeam(old => old ? { ...old, players: [...old.players, player] } : old);
-    setPlayerName(""); setPlayerNumber(""); setShowPlayerForm(false); setAuthMessage("بازیکن در سرور ذخیره شد.");
+    e.preventDefault(); if (!user || !selectedTeam || !playerForm.full_name.trim()) return;
+    const { error } = await supabase.from("players").insert({ team_id: selectedTeam.id, full_name: playerForm.full_name.trim(), jersey_number: playerForm.jersey_number ? Number(playerForm.jersey_number) : null, position: playerForm.position, created_by: user.id });
+    if (error) { notify("ثبت بازیکن ناموفق بود: " + error.message); return; }
+    setShowPlayerForm(false); setPlayerForm({ full_name: "", jersey_number: "", position: "مهاجم" }); notify("بازیکن ثبت شد."); await loadData();
+    const { data } = await supabase.from("teams").select("id,name,city,players(id,full_name,jersey_number,position)").eq("id", selectedTeam.id).single();
+    if (data) setSelectedTeam({ ...data, players: data.players || [] });
   };
-  const currentTeam = teams.find(t => t.id === selectedTeam?.id) || null;
-  const removePlayer = async id => {
-    const { error } = await supabase.from("players").delete().eq("id", id);
-    if (error) { setAuthMessage(`حذف بازیکن انجام نشد: ${error.message}`); return; }
-    setTeams(old => old.map(t => t.id === currentTeam.id ? { ...t, players: t.players.filter(p => p.id !== id) } : t));
-    setSelectedTeam(old => ({ ...old, players: old.players.filter(p => p.id !== id) }));
-    setAuthMessage("بازیکن حذف شد.");
+  const deletePlayer = async player => {
+    if (!window.confirm("این بازیکن حذف شود؟")) return;
+    const { error } = await supabase.from("players").delete().eq("id", player.id);
+    if (error) notify("حذف بازیکن ناموفق بود: " + error.message);
+    else { notify("بازیکن حذف شد."); await loadData(); setSelectedTeam(null); }
   };
+  const addCompetition = async e => {
+    e.preventDefault(); if (!user || !competitionForm.title.trim()) return;
+    const payload = { ...competitionForm, title: competitionForm.title.trim(), created_by: user.id, start_date: competitionForm.start_date || null, end_date: competitionForm.end_date || null, city: competitionForm.city.trim() || null, venue: competitionForm.venue.trim() || null, description: competitionForm.description.trim() || null };
+    const { data, error } = await supabase.from("competitions").insert(payload).select("*").single();
+    if (error) { notify("ایجاد رقابت ناموفق بود: " + error.message); return; }
+    setShowCompetitionForm(false); setCompetitionForm({ title: "", kind: "league", format: "round_robin", season: "۱۴۰۵", city: "", venue: "", start_date: "", end_date: "", description: "", is_public: true });
+    notify("رقابت ایجاد شد."); await loadData(); await openCompetition(data);
+  };
+  const addTeamToCompetition = async teamId => {
+    if (!user || !selectedCompetition || !teamId) return;
+    const { error } = await supabase.from("competition_teams").insert({ competition_id: selectedCompetition.id, team_id: teamId });
+    if (error) notify("افزودن تیم ناموفق بود: " + error.message);
+    else { notify("تیم به رقابت اضافه شد."); await loadCompetitionDetails(selectedCompetition); }
+  };
+  const removeTeamFromCompetition = async row => {
+    if (!window.confirm("این تیم از رقابت خارج شود؟")) return;
+    const { error } = await supabase.from("competition_teams").delete().eq("id", row.id);
+    if (error) notify("حذف تیم ناموفق بود: " + error.message);
+    else { notify("تیم از رقابت خارج شد."); await loadCompetitionDetails(selectedCompetition); }
+  };
+  const generateFixtures = async () => {
+    if (!user || !selectedCompetition || registeredTeams.length < 2) { notify("برای قرعه‌کشی حداقل دو تیم لازم است."); return; }
+    const existing = matches.filter(m => m.competition_id === selectedCompetition.id);
+    if (existing.length && !window.confirm("برای این رقابت مسابقه ثبت شده است. برنامه جدید اضافه شود؟")) return;
+    const list = registeredTeams.map(x => x.team).filter(Boolean);
+    const rotation = [...list];
+    if (rotation.length % 2) rotation.push(null);
+    const rounds = rotation.length - 1;
+    const fixtures = [];
+    const base = fixtureDate ? new Date(fixtureDate + "T16:00:00") : new Date();
+    for (let r = 0; r < rounds; r++) {
+      for (let i = 0; i < rotation.length / 2; i++) {
+        const a = rotation[i], b = rotation[rotation.length - 1 - i];
+        if (!a || !b) continue;
+        const home = r % 2 === 0 ? a : b, away = r % 2 === 0 ? b : a;
+        const when = new Date(base); when.setDate(base.getDate() + r * 3 + i);
+        fixtures.push({ competition_id: selectedCompetition.id, home_team_id: home.id, away_team_id: away.id, round_name: "هفته " + (r + 1), match_number: fixtures.length + 1, match_date: when.toISOString(), venue: fixtureVenue.trim() || selectedCompetition.venue || null, status: "scheduled", created_by: user.id });
+      }
+    }
+    const { error } = await supabase.from("matches").insert(fixtures);
+    if (error) { notify("ساخت برنامه بازی‌ها ناموفق بود: " + error.message); return; }
+    notify(fixtures.length + " مسابقه ساخته شد."); await loadData();
+  };
+  const saveMatchResult = async e => {
+    e.preventDefault(); if (!user || !selectedMatch) return;
+    const { error } = await supabase.from("matches").update({ home_score: Math.max(0, Number(matchForm.home_score)), away_score: Math.max(0, Number(matchForm.away_score)), status: matchForm.status, referee: matchForm.referee.trim() || null, notes: matchForm.notes.trim() || null }).eq("id", selectedMatch.id);
+    if (error) { notify("ثبت نتیجه ناموفق بود: " + error.message); return; }
+    notify("نتیجه مسابقه ذخیره شد."); await loadData();
+    const fresh = matches.find(m => m.id === selectedMatch.id) || selectedMatch;
+    setSelectedMatch({ ...fresh, home_score: Number(matchForm.home_score), away_score: Number(matchForm.away_score), status: matchForm.status, referee: matchForm.referee, notes: matchForm.notes });
+    if (selectedCompetition?.id === selectedMatch.competition_id) await loadCompetitionDetails(selectedCompetition);
+  };
+  const addMatchEvent = async e => {
+    e.preventDefault(); if (!user || !selectedMatch || !eventForm.team_id) return;
+    const { error } = await supabase.from("match_events").insert({ match_id: selectedMatch.id, team_id: eventForm.team_id, player_id: eventForm.player_id || null, event_type: eventForm.event_type, minute: eventForm.minute ? Number(eventForm.minute) : null, created_by: user.id, notes: eventForm.notes.trim() || null });
+    if (error) { notify("ثبت رویداد ناموفق بود: " + error.message); return; }
+    notify("رویداد مسابقه ثبت شد."); setEventForm({ team_id: "", player_id: "", event_type: "goal", minute: "", notes: "" }); await loadMatchEvents(selectedMatch);
+  };
+  const addCompetitionRole = async e => {
+    e.preventDefault(); if (!user || !selectedCompetition || !roleForm.user_id.trim()) return;
+    const { error } = await supabase.from("competition_memberships").upsert({ competition_id: selectedCompetition.id, user_id: roleForm.user_id.trim(), role: roleForm.role }, { onConflict: "competition_id,user_id" });
+    if (error) notify("ثبت دسترسی ناموفق بود: " + error.message);
+    else { notify("دسترسی کاربر ثبت شد."); setRoleForm({ user_id: "", role: "scorekeeper" }); setShowRoleForm(false); }
+  };
+  const addTeamRole = async e => {
+    e.preventDefault(); if (!user || !selectedTeam || !teamRoleForm.user_id.trim()) return;
+    const { error } = await supabase.from("team_memberships").upsert({ team_id: selectedTeam.id, user_id: teamRoleForm.user_id.trim(), role: teamRoleForm.role }, { onConflict: "team_id,user_id" });
+    if (error) notify("ثبت مدیر تیم ناموفق بود: " + error.message);
+    else { notify("دسترسی مدیر تیم ثبت شد."); setTeamRoleForm({ user_id: "", role: "manager" }); }
+  };
+  const publishNews = async e => {
+    e.preventDefault(); if (!user || !selectedCompetition || !newsForm.title.trim() || !newsForm.body.trim()) return;
+    const { error } = await supabase.from("news_posts").insert({ competition_id: selectedCompetition.id, title: newsForm.title.trim(), body: newsForm.body.trim(), is_published: true, created_by: user.id });
+    if (error) notify("انتشار خبر ناموفق بود: " + error.message);
+    else { notify("خبر منتشر شد."); setNewsForm({ title: "", body: "" }); }
+  };
+
+  const myTeams = useMemo(() => teams.filter(t => t.created_by === user?.id), [teams, user?.id]);
+  const filteredTeams = useMemo(() => teams.filter(t => (t.name || "").toLowerCase().includes(teamSearch.trim().toLowerCase())), [teams, teamSearch]);
+  const filteredCompetitions = useMemo(() => competitions.filter(c => (c.title || "").toLowerCase().includes(competitionSearch.trim().toLowerCase())), [competitions, competitionSearch]);
+  const filteredMatches = useMemo(() => matches.filter(m => matchFilter === "all" || m.status === matchFilter), [matches, matchFilter]);
+  const upcomingMatches = matches.filter(m => m.status === "scheduled").slice(0, 4);
+  const activeCompetitions = competitions.filter(c => c.status === "active" || c.status === "registration").length;
+  const canManageCompetition = !!user && !!selectedCompetition && selectedCompetition.created_by === user.id;
+  const canManageTeam = !!user && !!selectedTeam && selectedTeam.created_by === user.id;
 
   return (
     <div className="app-shell" data-mode={mode} data-accent={accent}>
       <header className="topbar">
-        <button className="icon-button" aria-label="منو"><Menu size={21} /></button>
-        <div className="brand"><div className="brand-mark"><Trophy size={22} /></div><div><strong>جیجه فوتبال</strong><span>JIJA FOOTBALL</span></div></div>
-        <button className="icon-button" aria-label="اعلان‌ها"><Bell size={20} /></button>
+        <div className="brand"><div className="brand-mark"><Trophy size={22}/></div><div><strong>جیجه فوتبال</strong><span>JIJA FOOTBALL</span></div></div>
+        <div className="topbar-actions"><span className="online-indicator"><i/> آنلاین</span><button className="icon-button" aria-label="تازه‌سازی" onClick={loadData}><RefreshCw size={18}/></button></div>
       </header>
       <main className="content">
-        {active === "account" ? (
-          <section className="account-page">
-            <div className="page-title"><span className="eyebrow">تنظیمات شخصی</span><h1>حساب کاربری</h1><p>حساب خود را مدیریت و ظاهر برنامه را تنظیم کن.</p></div>
-            <section className="panel settings-panel"><div className="setting-heading"><span className="setting-icon"><UserRound size={20}/></span><div><strong>حساب جیجه فوتبال</strong><small>{user ? user.email : "برای مدیریت آنلاین تیم‌ها وارد حساب شو."}</small></div></div>
-              {user ? <div className="auth-actions"><p className="auth-status">وارد حساب شده‌ای. اطلاعات تیم‌ها با حساب تو ذخیره می‌شود.</p><button className="primary-button" onClick={signOut}>خروج از حساب</button></div> : <form className="auth-form" onSubmit={signIn}><label>نام کامل (برای ثبت‌نام)<input value={fullName} onChange={e=>setFullName(e.target.value)} placeholder="نام شما"/></label><label>ایمیل<input type="email" value={email} onChange={e=>setEmail(e.target.value)} placeholder="name@example.com" required/></label><label>رمز عبور<input type="password" value={password} onChange={e=>setPassword(e.target.value)} placeholder="حداقل ۶ حرف" minLength="6" required/></label><div className="auth-actions"><button className="primary-button" type="submit" disabled={authBusy || !authReady}>{authBusy ? "لطفاً صبر کن..." : "ورود"}</button><button className="secondary-button" type="button" onClick={signUp} disabled={authBusy || !authReady}>ساخت حساب جدید</button></div></form>}
-              {authMessage && <p className="auth-message">{authMessage}</p>}
-            </section>
-            <section className="panel settings-panel"><div className="setting-heading"><span className="setting-icon"><Sun size={20}/></span><div><strong>حالت نمایش</strong><small>تم روشن یا تاریک برنامه</small></div></div>
-              <div className="mode-options">
-                <button className={mode === "light" ? "mode-option selected" : "mode-option"} onClick={() => changeMode("light")}><Sun size={19}/> روشن {mode === "light" && <Check size={16}/>}</button>
-                <button className={mode === "dark" ? "mode-option selected" : "mode-option"} onClick={() => changeMode("dark")}><Moon size={19}/> تاریک {mode === "dark" && <Check size={16}/>}</button>
-              </div>
-            </section>
-            <section className="panel settings-panel"><div className="setting-heading"><span className="setting-icon"><Palette size={20}/></span><div><strong>رنگ‌بندی برنامه</strong><small>یکی از هشت رنگ را انتخاب کن</small></div></div>
-              <div className="theme-grid">{themes.map(theme => <button key={theme.id} className={accent === theme.id ? "theme-choice selected" : "theme-choice"} onClick={() => changeAccent(theme.id)} aria-label={theme.name}><span className="color-dot" style={{background:theme.color}}>{accent === theme.id && <Check size={17}/>}</span><span>{theme.name}</span></button>)}</div>
-            </section>
-            <div className="prototype-note"><Shield size={16}/> تنظیمات ظاهر روی همین دستگاه ذخیره می‌شود.</div>
-          </section>
-        ) : active === "teams" ? (
-          <section className="teams-page">
-            {!user && <div className="panel auth-required"><strong>برای مدیریت تیم‌ها وارد حساب شو</strong><p>با ورود به حساب، تیم‌ها و بازیکنانت در سرور ذخیره می‌شوند و روی دستگاه‌های دیگر هم در دسترس خواهند بود.</p><button className="primary-button" onClick={() => setActive("account")}>ورود یا ساخت حساب</button></div>}
-            {user && authMessage && <p className="auth-message">{authMessage}</p>}
-            {user && dataBusy && <p className="auth-message">در حال دریافت تیم‌ها از سرور...</p>}
-            {currentTeam ? <>
-              <button className="back-link" onClick={() => setSelectedTeam(null)}><ArrowRight size={17}/> بازگشت به فهرست تیم‌ها</button>
-              <div className="team-hero"><div className="team-emblem"><Shield size={30}/></div><div><span className="eyebrow">باشگاه</span><h1>{currentTeam.name}</h1><p>{currentTeam.city || "شهر ثبت نشده"} · {currentTeam.players.length} بازیکن</p></div></div>
-              <div className="section-heading"><div><span className="eyebrow">فهرست بازیکنان</span><h2>بازیکنان تیم</h2></div><button className="primary-button" disabled={!user} onClick={() => setShowPlayerForm(true)}><UserPlus size={16}/> افزودن بازیکن</button></div>
-              {currentTeam.players.length ? <div className="player-list">{currentTeam.players.map(p => <div className="player-row" key={p.id}><span className="player-number">{p.number || "—"}</span><div className="player-info"><strong>{p.name}</strong><small>{p.position}</small></div><button className="delete-button" aria-label="حذف بازیکن" onClick={() => removePlayer(p.id)}><Trash2 size={16}/></button></div>)}</div> : <div className="panel empty-state"><div className="empty-icon"><Users size={24}/></div><strong>هنوز بازیکنی ثبت نشده است</strong><p>بازیکنان این باشگاه را با نام، شماره پیراهن و پُست بازی اضافه کن.</p><button className="primary-button" onClick={() => setShowPlayerForm(true)}><UserPlus size={16}/> ثبت اولین بازیکن</button></div>}
-              {showPlayerForm && <div className="panel form-panel"><div className="form-title"><strong>ثبت بازیکن جدید</strong><button className="close-button" onClick={() => setShowPlayerForm(false)}><X size={18}/></button></div><form onSubmit={addPlayer}><label>نام بازیکن<input value={playerName} onChange={e=>setPlayerName(e.target.value)} placeholder="نام و نام خانوادگی" required/></label><div className="form-two"><label>شماره پیراهن<input type="number" min="1" max="99" value={playerNumber} onChange={e=>setPlayerNumber(e.target.value)} placeholder="مثلاً ۱۰"/></label><label>پُست بازی<select value={playerPosition} onChange={e=>setPlayerPosition(e.target.value)}><option>دروازه‌بان</option><option>مدافع</option><option>هافبک</option><option>مهاجم</option></select></label></div><button className="primary-button form-submit" type="submit"><Check size={16}/> ذخیره بازیکن</button></form></div>}
-            </> : <>
-              <div className="page-title"><span className="eyebrow">باشگاه‌ها و بازیکنان</span><h1>مدیریت تیم‌ها</h1><p>تیم‌ها را بساز و فهرست بازیکنان هر باشگاه را مدیریت کن.</p></div>
-              <div className="team-toolbar"><div className="search-box"><Search size={17}/><input value={search} onChange={e=>setSearch(e.target.value)} placeholder="جستجوی نام تیم..."/></div><button className="primary-button" disabled={!user} onClick={() => setShowTeamForm(v=>!v)}><Plus size={17}/> تیم جدید</button></div>
-              {showTeamForm && <div className="panel form-panel"><div className="form-title"><strong>ثبت باشگاه جدید</strong><button className="close-button" onClick={() => setShowTeamForm(false)}><X size={18}/></button></div><form onSubmit={addTeam}><label>نام تیم<input value={teamName} onChange={e=>setTeamName(e.target.value)} placeholder="نام باشگاه" required/></label><label>شهر یا منطقه<input value={teamCity} onChange={e=>setTeamCity(e.target.value)} placeholder="مثلاً اسلام‌قلعه"/></label><button className="primary-button form-submit" type="submit"><Check size={16}/> ثبت تیم</button></form></div>}
-              {teams.filter(t=>t.name.includes(search.trim())).length ? <div className="team-list">{teams.filter(t=>t.name.includes(search.trim())).map(t=><button className="team-card" key={t.id} onClick={()=>setSelectedTeam(t)}><span className="team-card-icon"><Shield size={22}/></span><span className="team-card-copy"><strong>{t.name}</strong><small>{t.city || "شهر ثبت نشده"} · {t.players.length} بازیکن</small></span><ChevronLeft size={19}/></button>)}</div> : <div className="panel empty-state"><div className="empty-icon"><Users size={25}/></div><strong>{search ? "تیمی با این نام پیدا نشد" : "هنوز تیمی ثبت نشده است"}</strong><p>برای شروع، اولین باشگاه را ثبت کن و سپس بازیکنان آن را اضافه کن.</p><button className="primary-button" onClick={() => setShowTeamForm(true)}><Plus size={17}/> ایجاد اولین تیم</button></div>}
-            </>}
-            <div className="prototype-note"><Shield size={16}/> اطلاعات تیم‌ها و بازیکنان در پایگاه داده مستقل جیجه فوتبال ذخیره می‌شود.</div>
-          </section>
-        ) : (
-          <>
-            <section className="welcome"><div className="welcome-copy"><span className="eyebrow">سامانه فوتبال جیجه</span><h1>فوتبال، رقابت، افتخار</h1><p>همه لیگ‌ها و جام‌ها در یک نگاه</p></div><div className="ball-art">⚽</div></section>
-            <div className="section-heading"><div><span className="eyebrow">مرکز مدیریت</span><h2>{active === "home" ? "دسترسی سریع" : activeTitle}</h2></div><button className="text-button">همه بخش‌ها <ChevronLeft size={16}/></button></div>
-            <section className="feature-grid">{tiles.map(({title,subtitle,icon:Icon,id})=><button className="feature-card" key={title} onClick={()=>setActive(id)}><span className="feature-icon"><Icon size={22}/></span><strong>{title}</strong><small>{subtitle}</small><ChevronLeft className="card-arrow" size={17}/></button>)}</section>
-            <section className="panel"><div className="panel-heading"><div><span className="eyebrow">پیگیری رقابت‌ها</span><h2>مسابقات اخیر</h2></div><span className="live-tag"><i/> نمونه نمایشی</span></div><div className="empty-state"><div className="empty-icon"><CalendarDays size={25}/></div><strong>هنوز مسابقه‌ای ثبت نشده است</strong><p>پس از ایجاد لیگ یا جام، برنامه و نتایج اینجا نمایش داده می‌شود.</p><button className="primary-button"><Plus size={17}/> ایجاد مسابقه</button></div></section>
-            <section className="panel table-panel"><div className="panel-heading"><div><span className="eyebrow">رده‌بندی</span><h2>جدول لیگ</h2></div><button className="text-button">مشاهده جدول <ChevronLeft size={16}/></button></div><div className="table-placeholder"><div className="table-head"><span>تیم</span><span>بازی</span><span>تفاضل</span><span>امتیاز</span></div><p>با ثبت لیگ و نتایج، جدول به‌صورت خودکار ساخته می‌شود.</p></div></section>
-            <div className="prototype-note"><Shield size={16}/> رابط کاربری اولیه — اطلاعات نمونه هنوز به سرور متصل نیست.</div>
-          </>
-        )}
+        {message && <div className="notice-bar"><span>{message}</span><button onClick={() => setMessage("")}><X size={15}/></button></div>}
+        {busy && <div className="loading-line"><span/> در حال همگام‌سازی اطلاعات...</div>}
+
+        {active === "home" && <section className="home-page">
+          <section className="welcome"><div className="welcome-copy"><span className="eyebrow">سامانه مدیریت فوتبال</span><h1>فوتبال، رقابت، افتخار</h1><p>مسابقات فوتبال افغانستان؛ از یک محله تا سراسر کشور</p></div><div className="ball-art">⚽</div></section>
+          <div className="home-metrics">
+            <div className="metric-card"><span><Trophy size={18}/></span><strong>{competitions.length}</strong><small>رقابت‌ها</small></div>
+            <div className="metric-card"><span><Users size={18}/></span><strong>{teams.length}</strong><small>تیم‌ها</small></div>
+            <div className="metric-card"><span><CalendarDays size={18}/></span><strong>{matches.length}</strong><small>مسابقات</small></div>
+            <div className="metric-card"><span><Flag size={18}/></span><strong>{activeCompetitions}</strong><small>در جریان</small></div>
+          </div>
+          <div className="section-heading"><div><span className="eyebrow">مرکز برنامه</span><h2>دسترسی سریع</h2></div></div>
+          <div className="feature-grid">
+            <button className="feature-card" onClick={() => { setActive("competitions"); setShowCompetitionForm(true); }}><span className="feature-icon"><Plus size={22}/></span><strong>ایجاد رقابت</strong><small>لیگ، جام و تورنمنت</small><ChevronLeft className="card-arrow" size={17}/></button>
+            <button className="feature-card" onClick={() => setActive("teams")}><span className="feature-icon"><Users size={22}/></span><strong>مدیریت تیم‌ها</strong><small>باشگاه و بازیکنان</small><ChevronLeft className="card-arrow" size={17}/></button>
+            <button className="feature-card" onClick={() => setActive("matches")}><span className="feature-icon"><CalendarDays size={22}/></span><strong>برنامه بازی‌ها</strong><small>نتایج و گزارش مسابقه</small><ChevronLeft className="card-arrow" size={17}/></button>
+            <button className="feature-card" onClick={() => setActive("stats")}><span className="feature-icon"><Medal size={22}/></span><strong>جدول و گلزنان</strong><small>آمار خودکار رقابت‌ها</small><ChevronLeft className="card-arrow" size={17}/></button>
+          </div>
+          <Panel><div className="panel-heading"><div><span className="eyebrow">برنامه پیش‌رو</span><h2>مسابقات آینده</h2></div><button className="text-button" onClick={() => setActive("matches")}>همه مسابقات <ChevronLeft size={15}/></button></div>
+            {upcomingMatches.length ? <div className="compact-match-list">{upcomingMatches.map(m => <button className="compact-match" key={m.id} onClick={() => loadMatchEvents(m)}><div><strong>{m.home?.name || "تیم میزبان"}</strong><small>{m.competition?.title || "رقابت"}</small></div><span className="versus">VS</span><div className="match-away"><strong>{m.away?.name || "تیم مهمان"}</strong><small>{dateTimeLabel(m.match_date)}</small></div></button>)}</div> : <Empty icon={CalendarDays} title="هنوز مسابقه‌ای برنامه‌ریزی نشده" detail="با ایجاد رقابت، ثبت تیم‌ها و قرعه‌کشی، برنامه بازی‌ها در این قسمت نمایش داده می‌شود." action={<button className="primary-button" onClick={() => setActive("competitions")}>مشاهده رقابت‌ها</button>}/>}
+          </Panel>
+          <div className="home-footer"><Shield size={15}/> اطلاعات این سامانه در پایگاه داده مستقل جیجه فوتبال نگهداری می‌شود.</div>
+        </section>}
+
+        {active === "competitions" && <section className="competitions-page">
+          {selectedCompetition ? <>
+            <button className="back-link" onClick={() => { setSelectedCompetition(null); setRegisteredTeams([]); }}><ArrowRight size={17}/> بازگشت به رقابت‌ها</button>
+            <div className="competition-hero"><div className="competition-mark"><Trophy size={28}/></div><div className="competition-copy"><span className="eyebrow">{KIND_LABEL[selectedCompetition.kind] || "رقابت"} · {selectedCompetition.season || "بدون فصل"}</span><h1>{selectedCompetition.title}</h1><p><MapPin size={13}/> {selectedCompetition.city || "شهر مشخص نشده"} <span>•</span> {STATUS_LABEL[selectedCompetition.status]}</p></div></div>
+            {selectedCompetition.description && <Panel><p className="competition-description">{selectedCompetition.description}</p></Panel>}
+            <div className="section-heading"><div><span className="eyebrow">تیم‌های شرکت‌کننده</span><h2>فهرست تیم‌ها ({registeredTeams.length})</h2></div></div>
+            {canManageCompetition && <div className="panel inline-form"><Field label="افزودن تیم به رقابت"><select defaultValue="" onChange={e => { addTeamToCompetition(e.target.value); e.target.value = ""; }}><option value="">انتخاب تیم از فهرست تیم‌ها</option>{myTeams.filter(t => !registeredTeams.some(x => x.team?.id === t.id)).map(t => <option key={t.id} value={t.id}>{t.name}</option>)}</select></Field></div>}
+            {registeredTeams.length ? <div className="registered-team-grid">{registeredTeams.map(row => <div className="registered-team" key={row.id}><span className="team-card-icon"><Shield size={21}/></span><div><strong>{row.team?.name}</strong><small>{row.group_name || "بدون گروه"} · {row.team?.city || "—"}</small></div>{canManageCompetition && <button className="delete-button" onClick={() => removeTeamFromCompetition(row)}><Trash2 size={15}/></button>}</div>)}</div> : <Empty icon={Users} title="تیمی به این رقابت اضافه نشده" detail="ابتدا تیم‌ها را در بخش مدیریت تیم‌ها بساز و سپس به این رقابت اضافه کن." action={<button className="primary-button" onClick={() => setActive("teams")}>رفتن به تیم‌ها</button>}/>}
+            {canManageCompetition && <Panel className="fixture-panel"><div className="panel-heading"><div><span className="eyebrow">برنامه‌ریزی</span><h2>قرعه‌کشی لیگ دوره‌ای</h2></div><Shuffle size={20}/></div><p>برنامه رفت یک‌دوره‌ای به‌صورت خودکار ساخته می‌شود. در صورت فرد بودن تعداد تیم‌ها، هر هفته یک تیم استراحت دارد.</p><div className="form-two"><Field label="تاریخ شروع"><input type="date" value={fixtureDate} onChange={e=>setFixtureDate(e.target.value)}/></Field><Field label="زمین مسابقه"><input value={fixtureVenue} onChange={e=>setFixtureVenue(e.target.value)} placeholder="نام ورزشگاه"/></Field></div><button className="primary-button form-submit" disabled={registeredTeams.length < 2} onClick={generateFixtures}><Shuffle size={16}/> ساخت برنامه مسابقات</button></Panel>}
+            <div className="section-heading"><div><span className="eyebrow">رده‌بندی زنده</span><h2>جدول رقابت</h2></div></div>
+            <StandingsTable rows={standings}/>
+            <div className="section-heading"><div><span className="eyebrow">آمار بازیکنان</span><h2>برترین گلزنان</h2></div></div>
+            <ScorersList rows={scorers}/>
+            {canManageCompetition && <Panel className="role-panel"><div className="panel-heading"><div><span className="eyebrow">سطح دسترسی</span><h2>مدیران و ثبت‌کنندگان نتیجه</h2></div><button className="secondary-button" onClick={() => setShowRoleForm(v => !v)}>افزودن کاربر</button></div>
+              <p>برای افزودن مدیر یا ثبت‌کننده نتیجه، شناسه کاربری او را از حسابش دریافت کن.</p>
+              {showRoleForm && <form className="form-stack" onSubmit={addCompetitionRole}><Field label="شناسه کاربری (UUID)"><input value={roleForm.user_id} onChange={e=>setRoleForm({...roleForm,user_id:e.target.value})} required placeholder="شناسه حساب کاربر"/></Field><Field label="نقش"><select value={roleForm.role} onChange={e=>setRoleForm({...roleForm,role:e.target.value})}><option value="admin">مدیر رقابت</option><option value="scorekeeper">ثبت‌کننده نتایج</option><option value="referee">داور</option></select></Field><button className="primary-button" type="submit">ثبت دسترسی</button></form>}
+            </Panel>}
+            {canManageCompetition && <Panel><div className="panel-heading"><div><span className="eyebrow">رسانه رقابت</span><h2>انتشار خبر</h2></div><Newspaper size={19}/></div><form className="form-stack" onSubmit={publishNews}><Field label="عنوان خبر"><input value={newsForm.title} onChange={e=>setNewsForm({...newsForm,title:e.target.value})} required placeholder="عنوان خبر"/></Field><Field label="متن خبر"><textarea value={newsForm.body} onChange={e=>setNewsForm({...newsForm,body:e.target.value})} rows="3" required placeholder="متن خبر یا اطلاعیه"/></Field><button className="primary-button" type="submit">انتشار خبر</button></form></Panel>}
+          </> : <>
+            <PageTitle eyebrow="لیگ‌ها و جام‌ها" title="مدیریت رقابت‌ها" description="رقابت‌های شهرها و برگزارکنندگان را ایجاد و مدیریت کن." action={user ? <button className="primary-button" onClick={() => setShowCompetitionForm(v => !v)}><Plus size={16}/> رقابت جدید</button> : null}/>
+            {!user && <Panel className="auth-required"><strong>برای ایجاد رقابت وارد حساب شو</strong><p>هواداران بدون ورود می‌توانند رقابت‌های عمومی را ببینند؛ برای ایجاد و مدیریت باید وارد حساب شوی.</p><button className="primary-button" onClick={() => setActive("account")}>ورود به حساب</button></Panel>}
+            <div className="search-box competition-search"><Search size={17}/><input value={competitionSearch} onChange={e=>setCompetitionSearch(e.target.value)} placeholder="جستجوی نام لیگ یا جام..."/></div>
+            {showCompetitionForm && user && <Panel className="form-panel"><div className="form-title"><strong>ایجاد رقابت جدید</strong><button className="close-button" onClick={() => setShowCompetitionForm(false)}><X size={18}/></button></div><form className="form-stack" onSubmit={addCompetition}>
+              <Field label="نام رقابت"><input value={competitionForm.title} onChange={e=>setCompetitionForm({...competitionForm,title:e.target.value})} placeholder="مثلاً لیگ برتر اسلام‌قلعه" required/></Field>
+              <div className="form-two"><Field label="نوع رقابت"><select value={competitionForm.kind} onChange={e=>setCompetitionForm({...competitionForm,kind:e.target.value})}><option value="league">لیگ</option><option value="cup">جام حذفی</option><option value="friendly">دوستانه</option><option value="tournament">تورنمنت</option><option value="special">مسابقه ویژه</option></select></Field><Field label="فرمت"><select value={competitionForm.format} onChange={e=>setCompetitionForm({...competitionForm,format:e.target.value})}><option value="round_robin">لیگ دوره‌ای</option><option value="groups_knockout">گروهی و حذفی</option><option value="knockout">حذفی</option><option value="single_match">تک‌بازی</option></select></Field></div>
+              <div className="form-two"><Field label="فصل / سال"><input value={competitionForm.season} onChange={e=>setCompetitionForm({...competitionForm,season:e.target.value})}/></Field><Field label="شهر"><input value={competitionForm.city} onChange={e=>setCompetitionForm({...competitionForm,city:e.target.value})} placeholder="مثلاً هرات"/></Field></div>
+              <Field label="ورزشگاه"><input value={competitionForm.venue} onChange={e=>setCompetitionForm({...competitionForm,venue:e.target.value})} placeholder="نام زمین یا ورزشگاه"/></Field>
+              <div className="form-two"><Field label="تاریخ آغاز"><input type="date" value={competitionForm.start_date} onChange={e=>setCompetitionForm({...competitionForm,start_date:e.target.value})}/></Field><Field label="تاریخ پایان"><input type="date" value={competitionForm.end_date} onChange={e=>setCompetitionForm({...competitionForm,end_date:e.target.value})}/></Field></div>
+              <Field label="توضیحات"><textarea rows="3" value={competitionForm.description} onChange={e=>setCompetitionForm({...competitionForm,description:e.target.value})} placeholder="قوانین یا توضیحات رقابت"/></Field>
+              <label className="check-field"><input type="checkbox" checked={competitionForm.is_public} onChange={e=>setCompetitionForm({...competitionForm,is_public:e.target.checked})}/> نمایش عمومی برای هواداران</label>
+              <button className="primary-button form-submit" type="submit">ایجاد رقابت</button>
+            </form></Panel>}
+            <div className="competition-grid">{filteredCompetitions.map(c=><button className="competition-card" key={c.id} onClick={() => openCompetition(c)}><span className="competition-card-mark"><Trophy size={21}/></span><span className="competition-card-copy"><strong>{c.title}</strong><small>{KIND_LABEL[c.kind]} · {c.city || "بدون شهر"} · {c.season || "—"}</small><em className={"status-chip status-" + c.status}>{STATUS_LABEL[c.status]}</em></span><ChevronLeft size={18}/></button>)}</div>
+            {!filteredCompetitions.length && <Empty icon={Trophy} title="رقابتی پیدا نشد" detail="اولین لیگ، جام یا تورنمنت را بساز تا مدیریت آن را آغاز کنی." action={user ? <button className="primary-button" onClick={() => setShowCompetitionForm(true)}><Plus size={16}/> ایجاد رقابت</button> : null}/>}
+          </>}
+        </section>}
+
+        {active === "matches" && <section className="matches-page">
+          <PageTitle eyebrow="مرکز مسابقات" title="برنامه و نتایج" description="بازی‌ها، نتایج، گل‌ها و کارت‌های مسابقات را پیگیری کن."/>
+          {selectedMatch ? <>
+            <button className="back-link" onClick={() => setSelectedMatch(null)}><ArrowRight size={17}/> بازگشت به مسابقات</button>
+            <Panel className="match-detail-card"><span className="eyebrow">{selectedMatch.competition?.title || "مسابقه"} · {selectedMatch.round_name || "مرحله گروهی"}</span><div className="scoreboard"><div><span className="score-team-icon"><Shield size={25}/></span><strong>{selectedMatch.home?.name || "میزبان"}</strong></div><div className="score-numbers"><strong>{selectedMatch.home_score ?? 0}</strong><i>:</i><strong>{selectedMatch.away_score ?? 0}</strong><small>{MATCH_LABEL[selectedMatch.status]}</small></div><div><span className="score-team-icon"><Shield size={25}/></span><strong>{selectedMatch.away?.name || "مهمان"}</strong></div></div><div className="match-meta"><span><Clock3 size={14}/>{dateTimeLabel(selectedMatch.match_date)}</span><span><MapPin size={14}/>{selectedMatch.venue || "زمین مشخص نشده"}</span></div></Panel>
+            {user && <Panel><div className="panel-heading"><div><span className="eyebrow">مدیریت نتیجه</span><h2>ثبت نتیجه مسابقه</h2></div><Pencil size={18}/></div><form className="form-stack" onSubmit={saveMatchResult}><div className="score-inputs"><Field label="گل میزبان"><input type="number" min="0" value={matchForm.home_score} onChange={e=>setMatchForm({...matchForm,home_score:e.target.value})}/></Field><b>:</b><Field label="گل مهمان"><input type="number" min="0" value={matchForm.away_score} onChange={e=>setMatchForm({...matchForm,away_score:e.target.value})}/></Field></div><div className="form-two"><Field label="وضعیت"><select value={matchForm.status} onChange={e=>setMatchForm({...matchForm,status:e.target.value})}><option value="scheduled">برنامه‌ریزی‌شده</option><option value="live">در حال بازی</option><option value="finished">پایان‌یافته</option><option value="postponed">به‌تعویق‌افتاده</option><option value="cancelled">لغوشده</option></select></Field><Field label="نام داور"><input value={matchForm.referee} onChange={e=>setMatchForm({...matchForm,referee:e.target.value})} placeholder="نام داور"/></Field></div><Field label="گزارش مسابقه"><textarea rows="2" value={matchForm.notes} onChange={e=>setMatchForm({...matchForm,notes:e.target.value})} placeholder="توضیحات مسابقه"/></Field><button className="primary-button form-submit" type="submit"><Save size={16}/> ذخیره نتیجه</button></form></Panel>}
+            <Panel><div className="panel-heading"><div><span className="eyebrow">اتفاقات بازی</span><h2>گل‌ها و کارت‌ها</h2></div><Goal size={19}/></div>
+              {events.length ? <div className="event-list">{events.map(ev=><div className="event-row" key={ev.id}><span className={"event-symbol event-" + ev.event_type}>{ev.event_type.includes("card") ? "▰" : ev.event_type === "goal" ? "⚽" : "•"}</span><div><strong>{EVENT_LABEL[ev.event_type]}</strong><small>{ev.player?.full_name || "نام بازیکن ثبت نشده"} · {ev.team?.name || ""}</small></div><b>{ev.minute != null ? ev.minute + "′" : "—"}</b></div>)}</div> : <p className="muted-note">هنوز رویدادی برای این مسابقه ثبت نشده است.</p>}
+              {user && <form className="form-stack event-form" onSubmit={addMatchEvent}><div className="form-two"><Field label="نوع رویداد"><select value={eventForm.event_type} onChange={e=>setEventForm({...eventForm,event_type:e.target.value})}>{Object.entries(EVENT_LABEL).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></Field><Field label="دقیقه"><input type="number" min="0" max="150" value={eventForm.minute} onChange={e=>setEventForm({...eventForm,minute:e.target.value})} placeholder="مثلاً ۶۵"/></Field></div><Field label="تیم"><select value={eventForm.team_id} onChange={e=>setEventForm({...eventForm,team_id:e.target.value,player_id:""})}><option value="">انتخاب تیم</option><option value={selectedMatch.home_team_id}>{selectedMatch.home?.name}</option><option value={selectedMatch.away_team_id}>{selectedMatch.away?.name}</option></select></Field><Field label="بازیکن"><select value={eventForm.player_id} onChange={e=>setEventForm({...eventForm,player_id:e.target.value})}><option value="">انتخاب بازیکن (اختیاری)</option>{(teams.find(t=>t.id===eventForm.team_id)?.players || []).map(p=><option key={p.id} value={p.id}>{p.full_name}</option>)}</select></Field><button className="primary-button" type="submit">ثبت رویداد</button></form>}
+            </Panel>
+          </> : <>
+            <div className="filter-chips">{[["all","همه"],["scheduled","آینده"],["live","زنده"],["finished","پایان‌یافته"],["postponed","تعویق‌شده"]].map(([id,label])=><button key={id} className={matchFilter===id?"filter-chip active":"filter-chip"} onClick={()=>setMatchFilter(id)}>{label}</button>)}</div>
+            <div className="match-list">{filteredMatches.map(m=><button className="match-card" key={m.id} onClick={() => loadMatchEvents(m)}><div className="match-card-top"><span>{m.competition?.title || "رقابت"} · {m.round_name || "مسابقه"}</span><em className={"status-chip status-" + m.status}>{MATCH_LABEL[m.status]}</em></div><div className="match-card-score"><strong>{m.home?.name || "میزبان"}</strong><b>{m.status === "scheduled" ? "—" : m.home_score + " : " + m.away_score}</b><strong>{m.away?.name || "مهمان"}</strong></div><div className="match-card-bottom"><span><Clock3 size={13}/>{dateTimeLabel(m.match_date)}</span><span><MapPin size={13}/>{m.venue || "زمین نامشخص"}</span></div></button>)}</div>
+            {!filteredMatches.length && <Empty icon={CalendarDays} title="مسابقه‌ای در این فهرست نیست" detail="از بخش رقابت‌ها تیم‌ها را اضافه و برنامه بازی‌ها را بساز." action={<button className="primary-button" onClick={() => setActive("competitions")}>رفتن به رقابت‌ها</button>}/>}
+          </>}
+        </section>}
+
+        {active === "teams" && <section className="teams-page">
+          {selectedTeam ? <>
+            <button className="back-link" onClick={() => setSelectedTeam(null)}><ArrowRight size={17}/> بازگشت به تیم‌ها</button>
+            <div className="team-hero"><div className="team-emblem"><Shield size={30}/></div><div><span className="eyebrow">باشگاه / تیم</span><h1>{selectedTeam.name}</h1><p>{selectedTeam.city || "شهر ثبت نشده"} · {(selectedTeam.players || []).length} بازیکن</p></div></div>
+            <div className="section-heading"><div><span className="eyebrow">فهرست بازیکنان</span><h2>بازیکنان تیم</h2></div>{canManageTeam && <button className="primary-button" onClick={() => setShowPlayerForm(true)}><UserPlus size={16}/> افزودن</button>}</div>
+            {(selectedTeam.players || []).length ? <div className="player-list">{selectedTeam.players.map(p=><div className="player-row" key={p.id}><span className="player-number">{p.jersey_number || "—"}</span><div className="player-info"><strong>{p.full_name}</strong><small>{p.position || "پُست ثبت نشده"}</small></div>{canManageTeam && <button className="delete-button" onClick={() => deletePlayer(p)}><Trash2 size={15}/></button>}</div>)}</div> : <Empty icon={Users} title="هنوز بازیکنی ثبت نشده" detail="فهرست بازیکنان این تیم را ثبت کن."/>}
+            {showPlayerForm && <Panel className="form-panel"><div className="form-title"><strong>افزودن بازیکن</strong><button className="close-button" onClick={() => setShowPlayerForm(false)}><X size={18}/></button></div><form className="form-stack" onSubmit={addPlayer}><Field label="نام کامل"><input value={playerForm.full_name} onChange={e=>setPlayerForm({...playerForm,full_name:e.target.value})} required placeholder="نام بازیکن"/></Field><div className="form-two"><Field label="شماره پیراهن"><input type="number" min="1" max="99" value={playerForm.jersey_number} onChange={e=>setPlayerForm({...playerForm,jersey_number:e.target.value})}/></Field><Field label="پُست"><select value={playerForm.position} onChange={e=>setPlayerForm({...playerForm,position:e.target.value})}><option>دروازه‌بان</option><option>مدافع</option><option>هافبک</option><option>مهاجم</option></select></Field></div><button className="primary-button" type="submit">ذخیره بازیکن</button></form></Panel>}
+            {canManageTeam && <Panel><div className="panel-heading"><div><span className="eyebrow">دسترسی تیم</span><h2>افزودن مدیر تیم</h2></div><Shield size={18}/></div><p>شناسه کاربری مدیر جدید را وارد کن تا بتواند اطلاعات تیم را مدیریت کند.</p><form className="form-stack" onSubmit={addTeamRole}><Field label="شناسه کاربری (UUID)"><input value={teamRoleForm.user_id} onChange={e=>setTeamRoleForm({...teamRoleForm,user_id:e.target.value})} required placeholder="شناسه حساب کاربر"/></Field><Field label="نقش"><select value={teamRoleForm.role} onChange={e=>setTeamRoleForm({...teamRoleForm,role:e.target.value})}><option value="manager">مدیر تیم</option><option value="editor">ویرایشگر</option></select></Field><button className="primary-button">ثبت مدیر</button></form></Panel>}
+          </> : <>
+            <PageTitle eyebrow="باشگاه‌ها و بازیکنان" title="مدیریت تیم‌ها" description="تیم‌های عمومی را ببین و تیم خودت را مدیریت کن." action={user ? <button className="primary-button" onClick={() => setShowTeamForm(v=>!v)}><Plus size={16}/> تیم جدید</button> : null}/>
+            <div className="search-box competition-search"><Search size={17}/><input value={teamSearch} onChange={e=>setTeamSearch(e.target.value)} placeholder="جستجوی نام تیم..."/></div>
+            {showTeamForm && user && <Panel className="form-panel"><div className="form-title"><strong>ثبت تیم جدید</strong><button className="close-button" onClick={() => setShowTeamForm(false)}><X size={18}/></button></div><form className="form-stack" onSubmit={addTeam}><Field label="نام تیم"><input value={teamForm.name} onChange={e=>setTeamForm({...teamForm,name:e.target.value})} required placeholder="نام باشگاه"/></Field><Field label="شهر / منطقه"><input value={teamForm.city} onChange={e=>setTeamForm({...teamForm,city:e.target.value})} placeholder="مثلاً اسلام‌قلعه"/></Field><button className="primary-button">ثبت تیم</button></form></Panel>}
+            <div className="team-list">{filteredTeams.map(t=><button className="team-card" key={t.id} onClick={() => { setSelectedTeam(t); setShowPlayerForm(false); }}><span className="team-card-icon"><Shield size={22}/></span><span className="team-card-copy"><strong>{t.name}</strong><small>{t.city || "شهر ثبت نشده"} · {(t.players || []).length} بازیکن</small></span>{t.created_by===user?.id && <span className="owner-tag">مدیر</span>}<ChevronLeft size={18}/></button>)}</div>
+            {!filteredTeams.length && <Empty icon={Users} title="تیمی پیدا نشد" detail="اولین تیم را ایجاد کن یا نام تیم را جستجو کن." action={user ? <button className="primary-button" onClick={() => setShowTeamForm(true)}><Plus size={16}/> ایجاد تیم</button> : null}/>}
+          </>}
+        </section>}
+
+        {active === "stats" && <section className="stats-page">
+          <PageTitle eyebrow="گزارش و آمار" title="جدول و گلزنان" description="جدول رده‌بندی و آمار بازیکنان هر رقابت را مشاهده کن."/>
+          <div className="competition-picker"><Field label="انتخاب رقابت"><select value={selectedCompetition?.id || ""} onChange={e=>{ const c=competitions.find(x=>x.id===e.target.value); if(c){setSelectedCompetition(c);loadCompetitionDetails(c);} }}><option value="">انتخاب لیگ یا جام</option>{competitions.map(c=><option key={c.id} value={c.id}>{c.title}</option>)}</select></Field></div>
+          {selectedCompetition ? <><StandingsTable rows={standings}/><div className="section-heading"><div><span className="eyebrow">رتبه‌بندی مهاجمان</span><h2>جدول گلزنان</h2></div></div><ScorersList rows={scorers}/></> : <Empty icon={Table2} title="رقابتی انتخاب نشده" detail="برای مشاهده جدول و گلزنان، ابتدا یک لیگ یا جام را انتخاب کن." action={<button className="primary-button" onClick={() => setActive("competitions")}>مشاهده رقابت‌ها</button>}/>}
+        </section>}
+
+        {active === "account" && <section className="account-page">
+          <PageTitle eyebrow="تنظیمات شخصی" title="حساب کاربری" description="ورود، امنیت حساب و ظاهر برنامه را مدیریت کن."/>
+          <Panel className="settings-panel"><div className="setting-heading"><span className="setting-icon"><UserRound size={20}/></span><div><strong>حساب جیجه فوتبال</strong><small>{user ? (user.email || "حساب فعال") : "برای مدیریت آنلاین وارد حساب شو."}</small></div></div>
+            {user ? <div className="auth-actions"><p className="auth-status">حساب فعال است. اطلاعات شما با دسترسی‌های تعریف‌شده در سرور ذخیره می‌شود.</p><button className="secondary-button" onClick={signOut}><LogOut size={15}/> خروج از حساب</button></div> : <form className="auth-form" onSubmit={signIn}><Field label="نام کامل (برای ثبت‌نام)"><input value={fullName} onChange={e=>setFullName(e.target.value)} placeholder="نام شما"/></Field><Field label="ایمیل"><input type="email" value={email} onChange={e=>setEmail(e.target.value)} placeholder="name@example.com" required/></Field><Field label="رمز عبور"><input type="password" value={password} onChange={e=>setPassword(e.target.value)} placeholder="حداقل ۸ حرف" minLength="8" required/></Field><div className="auth-actions"><button className="primary-button" type="submit" disabled={authBusy || !authReady}>{authBusy ? "لطفاً صبر کن..." : "ورود"}</button><button className="secondary-button" type="button" onClick={signUp} disabled={authBusy || !authReady}>ساخت حساب جدید</button></div></form>}
+            {authMessage && <p className="auth-message">{authMessage}</p>}
+          </Panel>
+          <Panel className="settings-panel"><div className="setting-heading"><span className="setting-icon"><Sun size={20}/></span><div><strong>حالت نمایش</strong><small>تم روشن یا تاریک برنامه</small></div></div><div className="mode-options"><button className={mode==="light"?"mode-option selected":"mode-option"} onClick={()=>saveMode("light")}><Sun size={18}/> روشن {mode==="light"&&<Check size={15}/>}</button><button className={mode==="dark"?"mode-option selected":"mode-option"} onClick={()=>saveMode("dark")}><Moon size={18}/> تاریک {mode==="dark"&&<Check size={15}/>}</button></div></Panel>
+          <Panel className="settings-panel"><div className="setting-heading"><span className="setting-icon"><Palette size={20}/></span><div><strong>رنگ‌بندی برنامه</strong><small>هشت رنگ قابل انتخاب</small></div></div><div className="theme-grid">{THEMES.map(t=><button key={t.id} className={accent===t.id?"theme-choice selected":"theme-choice"} onClick={()=>saveAccent(t.id)}><span className="color-dot" style={{background:t.color}}>{accent===t.id&&<Check size={16}/>}</span><span>{t.name}</span></button>)}</div></Panel>
+          <Panel className="security-note"><Shield size={17}/><div><strong>حفاظت اطلاعات</strong><p>اطلاعات رقابت‌ها و تیم‌ها با سیاست‌های دسترسی پایگاه داده محافظت می‌شود. کلید محرمانه سرور در برنامه قرار ندارد.</p></div></Panel>
+        </section>}
       </main>
-      <nav className="bottom-nav">{sections.map(({id,title,icon:Icon})=><button key={id} className={active===id?"nav-item active":"nav-item"} onClick={()=>{setActive(id);setSelectedTeam(null);}}><Icon size={20}/><span>{title}</span></button>)}</nav>
+      <nav className="bottom-nav">{NAV.map(({id,title,icon:Icon})=><button key={id} className={active===id?"nav-item active":"nav-item"} onClick={()=>{setActive(id);if(id!=="competitions")setSelectedCompetition(null);if(id!=="teams")setSelectedTeam(null);if(id!=="matches")setSelectedMatch(null);}}><Icon size={20}/><span>{title}</span></button>)}</nav>
     </div>
   );
+}
+
+function StandingsTable({ rows }) {
+  if (!rows?.length) return <Empty icon={Table2} title="جدول هنوز آماده نیست" detail="پس از ثبت تیم‌ها و نهایی‌کردن نتایج، جدول رده‌بندی خودکار نمایش داده می‌شود."/>;
+  return <div className="standings-wrap"><table className="standings-table"><thead><tr><th>رتبه</th><th>تیم</th><th>بازی</th><th>برد</th><th>مساوی</th><th>باخت</th><th>تفاضل</th><th>امتیاز</th></tr></thead><tbody>{rows.map((r,i)=><tr key={r.team_id}><td><span className={i<3?"rank-badge top":"rank-badge"}>{i+1}</span></td><td className="standing-team">{r.team_name}</td><td>{r.played}</td><td>{r.won}</td><td>{r.drawn}</td><td>{r.lost}</td><td>{r.goal_difference>0?"+"+r.goal_difference:r.goal_difference}</td><td><strong>{r.points}</strong></td></tr>)}</tbody></table></div>;
+}
+function ScorersList({ rows }) {
+  if (!rows?.length) return <Empty icon={Goal} title="هنوز گلزنی ثبت نشده" detail="با ثبت گل‌ها در گزارش مسابقات، فهرست گلزنان به‌صورت خودکار تکمیل می‌شود."/>;
+  return <div className="scorer-list">{rows.map((r,i)=><div className="scorer-row" key={r.player_id}><span className="scorer-rank">{i+1}</span><span className="scorer-avatar"><Goal size={17}/></span><div className="scorer-copy"><strong>{r.player_name}</strong><small>{r.team_name}</small></div><b>{r.goals} <small>گل</small></b></div>)}</div>;
 }
