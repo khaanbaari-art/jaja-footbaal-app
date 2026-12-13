@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { supabase } from "./lib/supabase.js";
+import { App as CapacitorApp } from "@capacitor/app";
+import appIcon from "../resources/icon.svg";
 import {
   Trophy, CalendarDays, Users, Table2, Shuffle, Home, Bell, ChevronLeft,
   Shield, Plus, Goal, UserRound, Sun, Moon, Palette, Check, Search, UserPlus,
-  ArrowRight, X, Trash2, LogOut, MapPin, Clock3, Flag, Medal, Newspaper,
+  ArrowRight, X, Trash2, LogOut, MapPin, Clock3, Flag, Medal, Newspaper, MessageCircle,
   Save, Settings, CircleDot, ClipboardList, Crown, Pencil, Eye, Menu, ImagePlus, Shirt, UserCog
 } from "lucide-react";
 
@@ -67,6 +69,9 @@ export default function App() {
   const [matches, setMatches] = useState([]);
   const [news, setNews] = useState([]);
   const [managedUsers, setManagedUsers] = useState([]);
+  const [teamRequests, setTeamRequests] = useState([]);
+  const [myTeamRequests, setMyTeamRequests] = useState([]);
+  const [profileCode, setProfileCode] = useState("");
   const [userSearch, setUserSearch] = useState("");
   const [selectedTeam, setSelectedTeam] = useState(null);
   const [selectedCompetition, setSelectedCompetition] = useState(null);
@@ -155,11 +160,29 @@ export default function App() {
   useEffect(() => {
     let alive = true;
     if (!isPlatformAdmin) { setManagedUsers([]); return; }
-    supabase.from("profiles").select("id,full_name,phone,account_status,created_at").order("created_at", { ascending: false }).limit(200).then(({ data, error }) => {
+    supabase.from("profiles").select("id,public_code,full_name,phone,account_status,created_at").order("created_at", { ascending: false }).limit(200).then(({ data, error }) => {
       if (alive && !error) setManagedUsers(data || []);
     });
     return () => { alive = false; };
   }, [isPlatformAdmin]);
+  useEffect(() => {
+    let alive = true;
+    if (!user) { setProfileCode(""); setMyTeamRequests([]); return; }
+    supabase.from("profiles").select("public_code").eq("id", user.id).maybeSingle().then(({ data }) => { if (alive) setProfileCode(data?.public_code || ""); });
+    supabase.from("team_requests").select("id,name,city,status,review_note,created_at").eq("user_id", user.id).order("created_at", { ascending: false }).limit(10).then(({ data }) => { if (alive) setMyTeamRequests(data || []); });
+    return () => { alive = false; };
+  }, [user?.id]);
+
+  useEffect(() => {
+    let alive = true;
+    if (!isPlatformAdmin) { setTeamRequests([]); return; }
+    supabase.from("team_requests").select("id,user_id,name,city,status,review_note,created_at").eq("status", "pending").order("created_at", { ascending: true }).then(({ data, error }) => {
+      if (alive && !error) setTeamRequests(data || []);
+      if (alive && error) notify("دریافت درخواست تیم‌ها ناموفق بود: " + error.message);
+    });
+    return () => { alive = false; };
+  }, [isPlatformAdmin, notify]);
+
   useEffect(() => {
     let alive = true;
     if (!user || !selectedCompetition) { setCompetitionRole(null); return; }
@@ -274,13 +297,21 @@ export default function App() {
 
   const addTeam = async e => {
     e.preventDefault(); if (!user || !teamForm.name.trim()) return;
-    const { data, error } = await supabase.from("teams").insert({ name: teamForm.name.trim(), city: teamForm.city.trim() || null, created_by: user.id }).select("id").single();
-    if (error) { notify("ثبت تیم ناموفق بود: " + error.message); return; }
-    if (teamForm.logoFile) {
-      const logoUrl = await uploadMedia(teamForm.logoFile, `teams/${data.id}`);
-      if (logoUrl) { const { error: updateError } = await supabase.from("teams").update({ logo_url: logoUrl }).eq("id", data.id); if (updateError) notify("تیم ثبت شد اما ذخیره لوگو ناموفق بود: " + updateError.message); }
-    }
-    setShowTeamForm(false); setTeamForm({ name: "", city: "", logoFile: null }); notify("تیم با موفقیت ثبت شد."); await loadData();
+    let logoUrl = null;
+    if (teamForm.logoFile) { logoUrl = await uploadMedia(teamForm.logoFile, "team-requests"); if (!logoUrl) return; }
+    const { error } = await supabase.from("team_requests").insert({ name: teamForm.name.trim(), city: teamForm.city.trim() || null, logo_url: logoUrl, user_id: user.id });
+    if (error) { notify("ارسال درخواست تیم ناموفق بود: " + error.message); return; }
+    setShowTeamForm(false); setTeamForm({ name: "", city: "", logoFile: null });
+    const { data } = await supabase.from("team_requests").select("id,name,city,status,review_note,created_at").eq("user_id", user.id).order("created_at", { ascending: false }).limit(10);
+    setMyTeamRequests(data || []); notify("درخواست تیم برای بررسی مدیر ارسال شد. پس از تأیید منتشر می‌شود.");
+  };
+
+  const reviewTeamRequest = async (requestId, approve) => {
+    if (!isPlatformAdmin) return;
+    const { error } = await supabase.rpc("review_team_request", { p_request_id: requestId, p_approve: approve, p_review_note: approve ? null : "درخواست توسط مدیر تأیید نشد." });
+    if (error) { notify("بررسی درخواست ناموفق بود: " + error.message); return; }
+    setTeamRequests(rows => rows.filter(row => row.id !== requestId));
+    notify(approve ? "تیم تأیید و در فهرست عمومی منتشر شد." : "درخواست رد شد و تیم منتشر نمی‌شود."); await loadData();
   };
   const addPlayer = async e => {
     e.preventDefault(); if (!user || !selectedTeam || !playerForm.full_name.trim()) return;
@@ -490,10 +521,30 @@ export default function App() {
   const canManageTeam = !!user && !!selectedTeam && (isPlatformAdmin || selectedTeam.created_by === user.id || teamRole === "manager" || teamRole === "editor");
   const canManageSelectedMatch = !!user && !!selectedMatch && (isPlatformAdmin || selectedMatch.created_by === user.id || selectedMatch.competition?.created_by === user.id || ["organizer","admin","scorekeeper","referee"].includes(matchRole));
 
+  const handleBack = useCallback(() => {
+    if (showTeamForm) { setShowTeamForm(false); return; }
+    if (showPlayerForm) { setShowPlayerForm(false); return; }
+    if (showCompetitionForm) { setShowCompetitionForm(false); return; }
+    if (showMatchForm) { setShowMatchForm(false); return; }
+    if (showRoleForm) { setShowRoleForm(false); return; }
+    if (selectedMatch) { setSelectedMatch(null); return; }
+    if (selectedTeam) { setSelectedTeam(null); return; }
+    if (selectedCompetition) { setSelectedCompetition(null); setRegisteredTeams([]); return; }
+    if (active !== "home") { setActive("home"); return; }
+  }, [active, selectedMatch, selectedTeam, selectedCompetition, showTeamForm, showPlayerForm, showCompetitionForm, showMatchForm, showRoleForm]);
+
+  useEffect(() => {
+    let listener; let mounted = true;
+    CapacitorApp.addListener("backButton", () => handleBack()).then(value => { listener = value; if (!mounted) value.remove(); }).catch(() => {});
+    const onKeyDown = event => { if (event.key === "Escape" || (event.key === "Backspace" && !["INPUT","TEXTAREA"].includes(event.target?.tagName))) handleBack(); };
+    window.addEventListener("keydown", onKeyDown);
+    return () => { mounted = false; listener?.remove(); window.removeEventListener("keydown", onKeyDown); };
+  }, [handleBack]);
+
   return (
     <div className="app-shell" data-mode={mode} data-accent={accent}>
       <header className="topbar">
-        <div className="brand"><div className="brand-mark"><Trophy size={26}/></div><div><strong>جیجه فوتبال</strong><span>JIJA FOOTBALL</span></div></div>
+        <div className="brand"><div className="brand-mark"><img src={appIcon} alt="نشان فوتبال جیجه"/></div><div><strong>فوتبال جیجه</strong><span>JIJA FOOTBALL · جامعه فوتبال جیجه</span></div></div>
         <div className="topbar-actions"><span className="online-indicator"><i/> آنلاین</span><button className="icon-button theme-toggle" aria-label={mode === "light" ? "فعال‌سازی حالت تاریک" : "فعال‌سازی حالت روشن"} onClick={() => saveMode(mode === "light" ? "dark" : "light")}>{mode === "light" ? <Moon size={24}/> : <Sun size={24}/>}</button></div>
       </header>
       <main className="content">
@@ -592,6 +643,7 @@ export default function App() {
           </> : <>
             <PageTitle eyebrow="باشگاه‌ها و بازیکنان" title="مدیریت تیم‌ها" description="تیم‌های عمومی را ببین و تیم خودت را مدیریت کن." action={user ? <button className="primary-button" onClick={() => setShowTeamForm(v=>!v)}><Plus size={16}/> تیم جدید</button> : null}/>
             <div className="search-box competition-search"><Search size={17}/><input value={teamSearch} onChange={e=>setTeamSearch(e.target.value)} placeholder="جستجوی نام تیم..."/></div>
+            {user && myTeamRequests.length > 0 && <Panel className="my-team-requests"><div className="panel-heading"><div><span className="eyebrow">پیگیری درخواست</span><h2>درخواست‌های تیم من</h2></div><ClipboardList size={19}/></div>{myTeamRequests.map(row=><div className="my-team-request-row" key={row.id}><div><strong>{row.name}</strong><small>{row.city || "منطقه ثبت نشده"}</small></div><span className={"request-status request-"+row.status}>{row.status==="pending"?"در انتظار بررسی":row.status==="approved"?"تأیید و منتشر شد":"رد شده"}</span></div>)}</Panel>}
             {showTeamForm && user && <Panel className="form-panel"><div className="form-title"><strong>ثبت تیم جدید</strong><button className="close-button" onClick={() => setShowTeamForm(false)}><X size={18}/></button></div><form className="form-stack" onSubmit={addTeam}><Field label="نام تیم"><input value={teamForm.name} onChange={e=>setTeamForm({...teamForm,name:e.target.value})} required placeholder="نام باشگاه"/></Field><Field label="شهر / منطقه"><input value={teamForm.city} onChange={e=>setTeamForm({...teamForm,city:e.target.value})} placeholder="مثلاً اسلام‌قلعه"/></Field><Field label="لوگوی تیم"><input type="file" accept="image/png,image/jpeg,image/webp" onChange={e=>setTeamForm({...teamForm,logoFile:e.target.files?.[0] || null})}/></Field><button className="primary-button">ثبت تیم</button></form></Panel>}
             <div className="team-list">{filteredTeams.map(t=><button className="team-card" key={t.id} onClick={() => { setSelectedTeam(t); setLineupSelection(t.official_lineup || []); setLineupFormation(t.lineup_formation || "4-3-3"); setShowPlayerForm(false); }}><span className="team-card-icon"><Shield size={22}/></span><span className="team-card-copy"><strong>{t.name}</strong><small>{t.city || "شهر ثبت نشده"} · {(t.players || []).length} بازیکن</small></span>{t.created_by===user?.id && <span className="owner-tag">مدیر</span>}<ChevronLeft size={18}/></button>)}</div>
             {!filteredTeams.length && <Empty icon={Users} title="تیمی پیدا نشد" detail="اولین تیم را ایجاد کن یا نام تیم را جستجو کن." action={user ? <button className="primary-button" onClick={() => setShowTeamForm(true)}><Plus size={16}/> ایجاد تیم</button> : null}/>}
@@ -609,13 +661,15 @@ export default function App() {
         </section>}
 
         {active === "settings" && <section className="account-page">
-          <PageTitle eyebrow="تنظیمات شخصی" title="حساب کاربری" description="ورود، امنیت حساب و ظاهر برنامه را مدیریت کن."/>
+          <PageTitle eyebrow="مرکز کنترل فوتبال جیجه" title="تنظیمات" description="حساب، ظاهر برنامه و راه‌های ارتباط با سازنده را مدیریت کن."/>
           <Panel className="settings-panel"><div className="setting-heading"><span className="setting-icon"><UserRound size={20}/></span><div><strong>حساب جیجه فوتبال</strong><small>{user ? (isPlatformAdmin ? "مدیر کل سامانه · " + (user.email || "") : (user.email || "حساب فعال")) : "برای مدیریت آنلاین وارد حساب شو."}</small></div></div>
-            {user ? <div className="auth-actions"><p className="auth-status">حساب فعال است. اطلاعات شما با دسترسی‌های تعریف‌شده در سرور ذخیره می‌شود.</p><p className="account-id">شناسه حساب برای اعطای دسترسی مدیر: <code>{user.id}</code></p><button className="secondary-button" onClick={signOut}><LogOut size={15}/> خروج از حساب</button></div> : <form className="auth-form" onSubmit={signIn}><Field label="نام کامل (برای ثبت‌نام)"><input value={fullName} onChange={e=>setFullName(e.target.value)} placeholder="نام شما"/></Field><Field label="ایمیل"><input type="email" value={email} onChange={e=>setEmail(e.target.value)} placeholder="name@example.com" required/></Field><Field label="رمز عبور"><input type="password" value={password} onChange={e=>setPassword(e.target.value)} placeholder="حداقل ۸ حرف" minLength="8" required/></Field><div className="auth-actions"><button className="primary-button" type="submit" disabled={authBusy || !authReady}>{authBusy ? "لطفاً صبر کن..." : "ورود"}</button><button className="secondary-button" type="button" onClick={signUp} disabled={authBusy || !authReady}>ساخت حساب جدید</button></div></form>}
+            {user ? <div className="auth-actions"><p className="auth-status">حساب فعال است. اطلاعات شما با دسترسی‌های تعریف‌شده در سرور ذخیره می‌شود.</p><p className="account-id">شناسه کوتاه کاربری: <code>{profileCode || "در حال ساخت..."}</code></p><p className="account-id">شناسه فنی حساب: <code>{user.id}</code></p><button className="secondary-button" onClick={signOut}><LogOut size={15}/> خروج از حساب</button></div> : <form className="auth-form" onSubmit={signIn}><Field label="نام کامل (برای ثبت‌نام)"><input value={fullName} onChange={e=>setFullName(e.target.value)} placeholder="نام شما"/></Field><Field label="ایمیل"><input type="email" value={email} onChange={e=>setEmail(e.target.value)} placeholder="name@example.com" required/></Field><Field label="رمز عبور"><input type="password" value={password} onChange={e=>setPassword(e.target.value)} placeholder="حداقل ۸ حرف" minLength="8" required/></Field><div className="auth-actions"><button className="primary-button" type="submit" disabled={authBusy || !authReady}>{authBusy ? "لطفاً صبر کن..." : "ورود"}</button><button className="secondary-button" type="button" onClick={signUp} disabled={authBusy || !authReady}>ساخت حساب جدید</button></div></form>}
             {authMessage && <p className="auth-message">{authMessage}</p>}
           </Panel>
           {isPlatformAdmin && <Panel className="admin-users-panel"><div className="panel-heading"><div><span className="eyebrow">مدیریت مرکزی</span><h2>مدیران برگزاری تورنمنت</h2></div><UserCog size={21}/></div><form className="form-stack" onSubmit={addCompetitionAdmin}><Field label="شناسه کاربری مدیر جدید (UUID)"><input value={competitionAdminUserId} onChange={e=>setCompetitionAdminUserId(e.target.value)} required placeholder="شناسه حساب کاربر"/></Field><button className="primary-button" type="submit">افزودن مدیر برگزاری</button></form><div className="admin-user-list">{competitionAdmins.map(row=><div className="admin-user-row" key={row.user_id}><code>{row.user_id}</code><button className="secondary-button" onClick={()=>removeCompetitionAdmin(row.user_id)}>حذف دسترسی</button></div>)}</div></Panel>}
           {isPlatformAdmin && <Panel className="admin-users-panel"><div className="panel-heading"><div><span className="eyebrow">مدیریت مرکزی</span><h2>مدیریت کاربران ({managedUsers.length})</h2></div><Users size={19}/></div><div className="search-box"><Search size={16}/><input value={userSearch} onChange={e=>setUserSearch(e.target.value)} placeholder="جستجوی نام، شماره یا شناسه کاربر..."/></div><div className="admin-user-list">{managedUsers.filter(row => [row.full_name,row.phone,row.id].some(value => (value || "").toLowerCase().includes(userSearch.trim().toLowerCase()))).map(row=><div className="admin-user-row" key={row.id}><div className="admin-user-copy"><strong>{row.full_name || "کاربر بدون نام"}</strong><small>{row.phone || "شماره ثبت نشده"}</small><code>{row.id}</code></div><div className="admin-user-actions"><span className={row.account_status==="active"?"user-status active":"user-status suspended"}>{row.account_status==="active"?"فعال":"تعلیق‌شده"}</span><button className="secondary-button" disabled={row.id===user?.id} onClick={()=>toggleUserStatus(row)}>{row.account_status==="active"?"تعلیق":"فعال‌سازی"}</button></div></div>)}</div><p className="muted-note">برای امنیت، حساب مدیر کل فعلی از همین صفحه قابل تعلیق نیست. کاربران تعلیق‌شده نمی‌توانند اطلاعات رقابت‌ها را مدیریت کنند.</p></Panel>}
+          {isPlatformAdmin && <Panel className="admin-users-panel team-requests-panel"><div className="panel-heading"><div><span className="eyebrow">بررسی و انتشار</span><h2>درخواست تیم‌ها ({teamRequests.length})</h2></div><Shield size={20}/></div>{teamRequests.length ? <div className="admin-user-list">{teamRequests.map(row=><div className="team-request-row" key={row.id}><div className="admin-user-copy"><strong>{row.name}</strong><small>{row.city || "منطقه ثبت نشده"} · {new Date(row.created_at).toLocaleDateString("fa-AF")}</small><code>{row.user_id}</code></div><div className="admin-user-actions"><button className="primary-button" onClick={()=>reviewTeamRequest(row.id,true)}>تأیید و انتشار</button><button className="secondary-button" onClick={()=>reviewTeamRequest(row.id,false)}>رد درخواست</button></div></div>)}</div> : <p className="muted-note">در حال حاضر درخواست تأییدنشده‌ای وجود ندارد.</p>}</Panel>}
+          <Panel className="settings-panel"><div className="setting-heading"><span className="setting-icon"><MessageCircle size={20}/></span><div><strong>ارتباط با سازنده</strong><small>پشتیبانی و ارسال پیشنهاد برای فوتبال جیجه</small></div></div><a className="whatsapp-support" href="https://wa.me/0093791884210" target="_blank" rel="noreferrer"><MessageCircle size={19}/> ارتباط از طریق واتساپ <ChevronLeft size={18}/></a></Panel>
           <Panel className="settings-panel"><div className="setting-heading"><span className="setting-icon"><Sun size={20}/></span><div><strong>حالت نمایش</strong><small>تم روشن یا تاریک برنامه</small></div></div><div className="mode-options"><button className={mode==="light"?"mode-option selected":"mode-option"} onClick={()=>saveMode("light")}><Sun size={18}/> روشن {mode==="light"&&<Check size={15}/>}</button><button className={mode==="dark"?"mode-option selected":"mode-option"} onClick={()=>saveMode("dark")}><Moon size={18}/> تاریک {mode==="dark"&&<Check size={15}/>}</button></div></Panel>
           <Panel className="settings-panel"><div className="setting-heading"><span className="setting-icon"><Palette size={20}/></span><div><strong>رنگ‌بندی برنامه</strong><small>هشت رنگ قابل انتخاب</small></div></div><div className="theme-grid">{THEMES.map(t=><button key={t.id} className={accent===t.id?"theme-choice selected":"theme-choice"} onClick={()=>saveAccent(t.id)}><span className="color-dot" style={{background:t.color}}>{accent===t.id&&<Check size={16}/>}</span><span>{t.name}</span></button>)}</div></Panel>
           <Panel className="security-note"><Shield size={17}/><div><strong>حفاظت اطلاعات</strong><p>اطلاعات رقابت‌ها و تیم‌ها با سیاست‌های دسترسی پایگاه داده محافظت می‌شود. کلید محرمانه سرور در برنامه قرار ندارد.</p></div></Panel>
