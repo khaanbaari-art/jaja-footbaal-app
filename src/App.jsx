@@ -41,6 +41,9 @@ function Field({ label, children }) { return <label className="field-label">{lab
 export default function App() {
   const [active, setActive] = useState("home");
   const [session, setSession] = useState(null);
+  const [isPlatformAdmin, setIsPlatformAdmin] = useState(false);
+  const [competitionRole, setCompetitionRole] = useState(null);
+  const [teamRole, setTeamRole] = useState(null);
   const [authReady, setAuthReady] = useState(false);
   const [authBusy, setAuthBusy] = useState(false);
   const [authMessage, setAuthMessage] = useState("");
@@ -114,6 +117,30 @@ export default function App() {
     return () => { alive = false; subscription.unsubscribe(); };
   }, []);
   useEffect(() => { if (authReady) loadData(); }, [authReady, user?.id, loadData]);
+  useEffect(() => {
+    let alive = true;
+    if (!user) { setIsPlatformAdmin(false); return; }
+    supabase.from("platform_admins").select("role").eq("user_id", user.id).maybeSingle().then(({ data }) => {
+      if (alive) setIsPlatformAdmin(data?.role === "super_admin");
+    });
+    return () => { alive = false; };
+  }, [user?.id]);
+  useEffect(() => {
+    let alive = true;
+    if (!user || !selectedCompetition) { setCompetitionRole(null); return; }
+    supabase.from("competition_memberships").select("role").eq("competition_id", selectedCompetition.id).eq("user_id", user.id).maybeSingle().then(({ data }) => {
+      if (alive) setCompetitionRole(data?.role || null);
+    });
+    return () => { alive = false; };
+  }, [user?.id, selectedCompetition?.id]);
+  useEffect(() => {
+    let alive = true;
+    if (!user || !selectedTeam) { setTeamRole(null); return; }
+    supabase.from("team_memberships").select("role").eq("team_id", selectedTeam.id).eq("user_id", user.id).maybeSingle().then(({ data }) => {
+      if (alive) setTeamRole(data?.role || null);
+    });
+    return () => { alive = false; };
+  }, [user?.id, selectedTeam?.id]);
 
   const loadCompetitionDetails = useCallback(async (competition) => {
     if (!competition) return;
@@ -261,14 +288,14 @@ export default function App() {
     else { notify("خبر منتشر شد."); setNewsForm({ title: "", body: "" }); }
   };
 
-  const myTeams = useMemo(() => teams.filter(t => t.created_by === user?.id), [teams, user?.id]);
+  const myTeams = useMemo(() => teams.filter(t => isPlatformAdmin || t.created_by === user?.id), [teams, user?.id, isPlatformAdmin]);
   const filteredTeams = useMemo(() => teams.filter(t => (t.name || "").toLowerCase().includes(teamSearch.trim().toLowerCase())), [teams, teamSearch]);
   const filteredCompetitions = useMemo(() => competitions.filter(c => (c.title || "").toLowerCase().includes(competitionSearch.trim().toLowerCase())), [competitions, competitionSearch]);
   const filteredMatches = useMemo(() => matches.filter(m => matchFilter === "all" || m.status === matchFilter), [matches, matchFilter]);
   const upcomingMatches = matches.filter(m => m.status === "scheduled").slice(0, 4);
   const activeCompetitions = competitions.filter(c => c.status === "active" || c.status === "registration").length;
-  const canManageCompetition = !!user && !!selectedCompetition && selectedCompetition.created_by === user.id;
-  const canManageTeam = !!user && !!selectedTeam && selectedTeam.created_by === user.id;
+  const canManageCompetition = !!user && !!selectedCompetition && (isPlatformAdmin || selectedCompetition.created_by === user.id || competitionRole === "organizer" || competitionRole === "admin");
+  const canManageTeam = !!user && !!selectedTeam && (isPlatformAdmin || selectedTeam.created_by === user.id || teamRole === "manager" || teamRole === "editor");
 
   return (
     <div className="app-shell" data-mode={mode} data-accent={accent}>
