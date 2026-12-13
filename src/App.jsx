@@ -308,7 +308,7 @@ export default function App() {
 
   const reviewTeamRequest = async (requestId, approve) => {
     if (!isPlatformAdmin) return;
-    const { error } = await supabase.rpc("review_team_request", { p_request_id: requestId, p_approve: approve, p_review_note: approve ? null : "درخواست توسط مدیر تأیید نشد." });
+    const { error } = await supabase.from("team_requests").update({ status: approve ? "approved" : "rejected", review_note: approve ? null : "درخواست توسط مدیر تأیید نشد." }).eq("id", requestId).eq("status", "pending");
     if (error) { notify("بررسی درخواست ناموفق بود: " + error.message); return; }
     setTeamRequests(rows => rows.filter(row => row.id !== requestId));
     notify(approve ? "تیم تأیید و در فهرست عمومی منتشر شد." : "درخواست رد شد و تیم منتشر نمی‌شود."); await loadData();
