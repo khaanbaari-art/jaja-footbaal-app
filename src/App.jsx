@@ -552,7 +552,7 @@ export default function App() {
         {busy && <div className="loading-line"><span/> در حال همگام‌سازی اطلاعات...</div>}
 
         {active === "home" && <section className="home-page">
-          <section className="welcome"><div className="welcome-copy"><span className="eyebrow">سامانه مدیریت فوتبال</span><h1>فوتبال، رقابت، افتخار</h1><p>مسابقات فوتبال افغانستان؛ از یک محله تا سراسر کشور</p></div><div className="ball-art">⚽</div></section>
+          <section className="welcome"><div className="welcome-copy"><span className="eyebrow">جامعه فوتبال جیجه</span><h1>فوتبال جیجه؛ خانه رقابت‌ها</h1><p>تیم‌ها، بازیکنان و افتخارهای فوتبال جیجه در یک‌جا</p></div><div className="ball-art">⚽</div></section>
           <div className="home-metrics">
             <div className="metric-card"><span><Trophy size={18}/></span><strong>{competitions.length}</strong><small>رقابت‌ها</small></div>
             <div className="metric-card"><span><Users size={18}/></span><strong>{teams.length}</strong><small>تیم‌ها</small></div>
@@ -596,7 +596,7 @@ export default function App() {
             {canManageCompetition && <Panel><div className="panel-heading"><div><span className="eyebrow">رسانه رقابت</span><h2>انتشار خبر</h2></div><Newspaper size={19}/></div><form className="form-stack" onSubmit={publishNews}><Field label="عنوان خبر"><input value={newsForm.title} onChange={e=>setNewsForm({...newsForm,title:e.target.value})} required placeholder="عنوان خبر"/></Field><Field label="متن خبر"><textarea value={newsForm.body} onChange={e=>setNewsForm({...newsForm,body:e.target.value})} rows="3" required placeholder="متن خبر یا اطلاعیه"/></Field><button className="primary-button" type="submit">انتشار خبر</button></form></Panel>}
           </> : <>
             <PageTitle eyebrow="لیگ‌ها و جام‌ها" title="مدیریت رقابت‌ها" description="رقابت‌های شهرها و برگزارکنندگان را ایجاد و مدیریت کن." action={isCompetitionAdmin ? <button className="primary-button" onClick={() => setShowCompetitionForm(v => !v)}><Plus size={18}/> تورنمنت جدید</button> : null}/>
-            {!user && <Panel className="auth-required"><strong>برای ایجاد رقابت وارد حساب شو</strong><p>هواداران بدون ورود می‌توانند رقابت‌های عمومی را ببینند؛ برای ایجاد و مدیریت باید وارد حساب شوی.</p><button className="primary-button" onClick={() => setActive("account")}>ورود به حساب</button></Panel>}
+            {!user && <Panel className="auth-required"><strong>برای ایجاد رقابت وارد حساب شو</strong><p>هواداران بدون ورود می‌توانند رقابت‌های عمومی را ببینند؛ برای ایجاد و مدیریت باید وارد حساب شوی.</p><button className="primary-button" onClick={() => setActive("settings")}>ورود به حساب</button></Panel>}
             <div className="search-box competition-search"><Search size={17}/><input value={competitionSearch} onChange={e=>setCompetitionSearch(e.target.value)} placeholder="جستجوی نام لیگ یا جام..."/></div>
             {showCompetitionForm && user && isCompetitionAdmin && <Panel className="form-panel"><div className="form-title"><strong>ایجاد رقابت جدید</strong><button className="close-button" onClick={() => setShowCompetitionForm(false)}><X size={18}/></button></div><form className="form-stack" onSubmit={addCompetition}>
               <Field label="نام رقابت"><input value={competitionForm.title} onChange={e=>setCompetitionForm({...competitionForm,title:e.target.value})} placeholder="مثلاً لیگ برتر اسلام‌قلعه" required/></Field>
