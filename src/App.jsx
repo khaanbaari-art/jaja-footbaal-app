@@ -142,6 +142,18 @@ export default function App() {
   }, [user?.id]);
   useEffect(() => {
     let alive = true;
+    if (!user) { setIsCompetitionAdmin(false); return; }
+    supabase.from("competition_admins").select("user_id").eq("user_id", user.id).maybeSingle().then(({ data }) => { if (alive) setIsCompetitionAdmin(isPlatformAdmin || !!data); });
+    return () => { alive = false; };
+  }, [user?.id, isPlatformAdmin]);
+  useEffect(() => {
+    let alive = true;
+    if (!isPlatformAdmin) { setCompetitionAdmins([]); return; }
+    supabase.from("competition_admins").select("user_id,assigned_by,created_at").order("created_at", { ascending: false }).then(({ data }) => { if (alive) setCompetitionAdmins(data || []); });
+    return () => { alive = false; };
+  }, [isPlatformAdmin]);
+  useEffect(() => {
+    let alive = true;
     if (!isPlatformAdmin) { setManagedUsers([]); return; }
     supabase.from("profiles").select("id,full_name,phone,account_status,created_at").order("created_at", { ascending: false }).limit(200).then(({ data, error }) => {
       if (alive && !error) setManagedUsers(data || []);
@@ -237,19 +249,49 @@ export default function App() {
   const signOut = async () => { const { error } = await supabase.auth.signOut(); if (error) setAuthMessage(error.message); else notify("از حساب خارج شدی."); };
   const saveMode = value => { setMode(value); try { localStorage.setItem("jija-mode", value); } catch {} };
   const saveAccent = value => { setAccent(value); try { localStorage.setItem("jija-accent", value); } catch {} };
+  const uploadMedia = async (file, folder) => {
+    if (!file || !user) return null;
+    if (!["image/jpeg","image/png","image/webp"].includes(file.type) || file.size > 5 * 1024 * 1024) { notify("فقط تصویر JPG، PNG یا WEBP تا حجم ۵ مگابایت مجاز است."); return null; }
+    const ext = file.type === "image/png" ? "png" : file.type === "image/webp" ? "webp" : "jpg";
+    const path = `${user.id}/${folder}/${Date.now()}-${Math.random().toString(36).slice(2)}.${ext}`;
+    const { error } = await supabase.storage.from("jija-media").upload(path, file, { contentType: file.type, upsert: false });
+    if (error) { notify("بارگذاری تصویر ناموفق بود: " + error.message); return null; }
+    return supabase.storage.from("jija-media").getPublicUrl(path).data.publicUrl;
+  };
+  const addCompetitionAdmin = async e => {
+    e.preventDefault(); if (!isPlatformAdmin || !competitionAdminUserId.trim()) return;
+    const { error } = await supabase.from("competition_admins").upsert({ user_id: competitionAdminUserId.trim(), assigned_by: user.id }, { onConflict: "user_id" });
+    if (error) { notify("افزودن مدیر برگزاری ناموفق بود: " + error.message); return; }
+    setCompetitionAdminUserId("");
+    const { data } = await supabase.from("competition_admins").select("user_id,assigned_by,created_at").order("created_at", { ascending: false });
+    setCompetitionAdmins(data || []); notify("مدیر برگزاری تورنمنت اضافه شد.");
+  };
+  const removeCompetitionAdmin = async id => {
+    const { error } = await supabase.from("competition_admins").delete().eq("user_id", id);
+    if (error) { notify("حذف مدیر برگزاری ناموفق بود: " + error.message); return; }
+    setCompetitionAdmins(rows => rows.filter(row => row.user_id !== id)); notify("دسترسی مدیر برگزاری برداشته شد.");
+  };
 
   const addTeam = async e => {
     e.preventDefault(); if (!user || !teamForm.name.trim()) return;
-    const { error } = await supabase.from("teams").insert({ name: teamForm.name.trim(), city: teamForm.city.trim() || null, created_by: user.id }).select("id").single();
+    const { data, error } = await supabase.from("teams").insert({ name: teamForm.name.trim(), city: teamForm.city.trim() || null, created_by: user.id }).select("id").single();
     if (error) { notify("ثبت تیم ناموفق بود: " + error.message); return; }
-    setShowTeamForm(false); setTeamForm({ name: "", city: "" }); notify("تیم با موفقیت ثبت شد."); await loadData();
+    if (teamForm.logoFile) {
+      const logoUrl = await uploadMedia(teamForm.logoFile, `teams/${data.id}`);
+      if (logoUrl) { const { error: updateError } = await supabase.from("teams").update({ logo_url: logoUrl }).eq("id", data.id); if (updateError) notify("تیم ثبت شد اما ذخیره لوگو ناموفق بود: " + updateError.message); }
+    }
+    setShowTeamForm(false); setTeamForm({ name: "", city: "", logoFile: null }); notify("تیم با موفقیت ثبت شد."); await loadData();
   };
   const addPlayer = async e => {
     e.preventDefault(); if (!user || !selectedTeam || !playerForm.full_name.trim()) return;
-    const { error } = await supabase.from("players").insert({ team_id: selectedTeam.id, full_name: playerForm.full_name.trim(), jersey_number: playerForm.jersey_number ? Number(playerForm.jersey_number) : null, position: playerForm.position, created_by: user.id });
+    const { data: player, error } = await supabase.from("players").insert({ team_id: selectedTeam.id, full_name: playerForm.full_name.trim(), jersey_number: playerForm.jersey_number ? Number(playerForm.jersey_number) : null, position: playerForm.position, created_by: user.id }).select("id").single();
     if (error) { notify("ثبت بازیکن ناموفق بود: " + error.message); return; }
-    setShowPlayerForm(false); setPlayerForm({ full_name: "", jersey_number: "", position: "مهاجم" }); notify("بازیکن ثبت شد."); await loadData();
-    const { data } = await supabase.from("teams").select("id,name,city,players(id,full_name,jersey_number,position)").eq("id", selectedTeam.id).single();
+    if (playerForm.photoFile) {
+      const photoUrl = await uploadMedia(playerForm.photoFile, `players/${player.id}`);
+      if (photoUrl) { const { error: photoError } = await supabase.from("players").update({ photo_url: photoUrl }).eq("id", player.id); if (photoError) notify("بازیکن ثبت شد اما عکس ذخیره نشد: " + photoError.message); }
+    }
+    setShowPlayerForm(false); setPlayerForm({ full_name: "", jersey_number: "", position: "مهاجم", photoFile: null }); notify("بازیکن ثبت شد."); await loadData();
+    const { data } = await supabase.from("teams").select("id,name,city,logo_url,official_lineup,lineup_formation,players(id,full_name,jersey_number,position,photo_url)").eq("id", selectedTeam.id).single();
     if (data) setSelectedTeam({ ...data, players: data.players || [] });
   };
   const deletePlayer = async player => {
@@ -259,8 +301,8 @@ export default function App() {
     else { notify("بازیکن حذف شد."); await loadData(); setSelectedTeam(null); }
   };
   const addCompetition = async e => {
-    e.preventDefault(); if (!user || !competitionForm.title.trim()) return;
-    const payload = { ...competitionForm, title: competitionForm.title.trim(), created_by: user.id, start_date: competitionForm.start_date || null, end_date: competitionForm.end_date || null, city: competitionForm.city.trim() || null, venue: competitionForm.venue.trim() || null, description: competitionForm.description.trim() || null };
+    e.preventDefault(); if (!user || !isCompetitionAdmin || !competitionForm.title.trim()) return;
+    const payload = { ...competitionForm, is_public: !!competitionForm.is_public, is_admin_published: !!competitionForm.is_public, title: competitionForm.title.trim(), created_by: user.id, start_date: competitionForm.start_date || null, end_date: competitionForm.end_date || null, city: competitionForm.city.trim() || null, venue: competitionForm.venue.trim() || null, description: competitionForm.description.trim() || null };
     const { data, error } = await supabase.from("competitions").insert(payload).select("*").single();
     if (error) { notify("ایجاد رقابت ناموفق بود: " + error.message); return; }
     setShowCompetitionForm(false); setCompetitionForm({ title: "", kind: "league", format: "round_robin", season: "۱۴۰۵", city: "", venue: "", start_date: "", end_date: "", description: "", is_public: true });
@@ -412,6 +454,13 @@ export default function App() {
     setCompetitions(old => old.map(c => c.id === next.id ? next : c));
     notify("وضعیت رقابت تغییر کرد.");
   };
+  const saveOfficialLineup = async e => {
+    e.preventDefault(); if (!selectedTeam || !canManageTeam) return;
+    if (lineupSelection.length > 11) { notify("ترکیب رسمی حداکثر ۱۱ بازیکن دارد."); return; }
+    const { error } = await supabase.from("teams").update({ official_lineup: lineupSelection, lineup_formation: lineupFormation }).eq("id", selectedTeam.id);
+    if (error) { notify("ذخیره ترکیب رسمی ناموفق بود: " + error.message); return; }
+    setSelectedTeam({ ...selectedTeam, official_lineup: lineupSelection, lineup_formation: lineupFormation }); notify("ترکیب رسمی تیم ذخیره شد.");
+  };
   const addCompetitionRole = async e => {
     e.preventDefault(); if (!user || !selectedCompetition || !roleForm.user_id.trim()) return;
     const { error } = await supabase.from("competition_memberships").upsert({ competition_id: selectedCompetition.id, user_id: roleForm.user_id.trim(), role: roleForm.role }, { onConflict: "competition_id,user_id" });
@@ -437,7 +486,7 @@ export default function App() {
   const filteredMatches = useMemo(() => matches.filter(m => matchFilter === "all" || m.status === matchFilter), [matches, matchFilter]);
   const upcomingMatches = matches.filter(m => m.status === "scheduled").slice(0, 4);
   const activeCompetitions = competitions.filter(c => c.status === "active" || c.status === "registration").length;
-  const canManageCompetition = !!user && !!selectedCompetition && (isPlatformAdmin || selectedCompetition.created_by === user.id || competitionRole === "organizer" || competitionRole === "admin");
+  const canManageCompetition = !!user && !!selectedCompetition && (isCompetitionAdmin || selectedCompetition.created_by === user.id || competitionRole === "organizer" || competitionRole === "admin");
   const canManageTeam = !!user && !!selectedTeam && (isPlatformAdmin || selectedTeam.created_by === user.id || teamRole === "manager" || teamRole === "editor");
   const canManageSelectedMatch = !!user && !!selectedMatch && (isPlatformAdmin || selectedMatch.created_by === user.id || selectedMatch.competition?.created_by === user.id || ["organizer","admin","scorekeeper","referee"].includes(matchRole));
 
