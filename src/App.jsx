@@ -4,7 +4,7 @@ import {
   Trophy, CalendarDays, Users, Table2, Shuffle, Home, Bell, ChevronLeft,
   Shield, Plus, Goal, UserRound, Sun, Moon, Palette, Check, Search, UserPlus,
   ArrowRight, X, Trash2, LogOut, MapPin, Clock3, Flag, Medal, Newspaper,
-  RefreshCw, Save, Settings, CircleDot, ClipboardList, Crown, Pencil, Eye
+  Save, Settings, CircleDot, ClipboardList, Crown, Pencil, Eye, Menu, ImagePlus, Shirt, UserCog
 } from "lucide-react";
 
 const NAV = [
@@ -12,8 +12,11 @@ const NAV = [
   { id: "competitions", title: "رقابت‌ها", icon: Trophy },
   { id: "matches", title: "مسابقات", icon: CalendarDays },
   { id: "teams", title: "تیم‌ها", icon: Users },
-  { id: "stats", title: "جدول و آمار", icon: Table2 },
-  { id: "account", title: "حساب", icon: UserRound }
+  { id: "menu", title: "فهرست", icon: Menu }
+];
+const MENU_ITEMS = [
+  { id: "stats", title: "جدول و آمار", description: "رده‌بندی و گلزنان", icon: Table2 },
+  { id: "settings", title: "تنظیمات", description: "حساب کاربری، رنگ و نمایش", icon: Settings }
 ];
 const THEMES = [
   { id: "green", name: "سبز", color: "#217447" }, { id: "blue", name: "آبی", color: "#2878c7" },
@@ -42,6 +45,9 @@ export default function App() {
   const [active, setActive] = useState("home");
   const [session, setSession] = useState(null);
   const [isPlatformAdmin, setIsPlatformAdmin] = useState(false);
+  const [isCompetitionAdmin, setIsCompetitionAdmin] = useState(false);
+  const [competitionAdmins, setCompetitionAdmins] = useState([]);
+  const [competitionAdminUserId, setCompetitionAdminUserId] = useState("");
   const [competitionRole, setCompetitionRole] = useState(null);
   const [teamRole, setTeamRole] = useState(null);
   const [managedTeamIds, setManagedTeamIds] = useState([]);
@@ -77,8 +83,10 @@ export default function App() {
   const [showCompetitionForm, setShowCompetitionForm] = useState(false);
   const [showMatchForm, setShowMatchForm] = useState(false);
   const [showRoleForm, setShowRoleForm] = useState(false);
-  const [teamForm, setTeamForm] = useState({ name: "", city: "" });
-  const [playerForm, setPlayerForm] = useState({ full_name: "", jersey_number: "", position: "مهاجم" });
+  const [teamForm, setTeamForm] = useState({ name: "", city: "", logoFile: null });
+  const [playerForm, setPlayerForm] = useState({ full_name: "", jersey_number: "", position: "مهاجم", photoFile: null });
+  const [lineupSelection, setLineupSelection] = useState([]);
+  const [lineupFormation, setLineupFormation] = useState("4-3-3");
   const [competitionForm, setCompetitionForm] = useState({ title: "", kind: "league", format: "round_robin", season: "۱۴۰۵", city: "", venue: "", start_date: "", end_date: "", description: "", is_public: true });
   const [fixtureDate, setFixtureDate] = useState("");
   const [fixtureVenue, setFixtureVenue] = useState("");
@@ -93,7 +101,7 @@ export default function App() {
   const loadData = useCallback(async () => {
     setBusy(true);
     const [teamRes, compRes, matchRes, newsRes] = await Promise.all([
-      supabase.from("teams").select("id,name,city,logo_url,created_by,players(id,full_name,jersey_number,position,photo_url)").order("created_at", { ascending: false }),
+      supabase.from("teams").select("id,name,city,logo_url,official_lineup,lineup_formation,created_by,players(id,full_name,jersey_number,position,photo_url)").order("created_at", { ascending: false }),
       supabase.from("competitions").select("*").order("created_at", { ascending: false }),
       supabase.from("matches").select("id,competition_id,home_team_id,away_team_id,round_name,group_name,match_date,venue,referee,status,home_score,away_score,notes,home:teams!matches_home_team_id_fkey(id,name),away:teams!matches_away_team_id_fkey(id,name),competition:competitions(id,title,kind,created_by)").order("match_date", { ascending: true }).limit(200),
       supabase.from("news_posts").select("id,title,body,created_at,competition:competitions(title),team:teams(name)").eq("is_published", true).order("created_at", { ascending: false }).limit(5)
@@ -436,8 +444,8 @@ export default function App() {
   return (
     <div className="app-shell" data-mode={mode} data-accent={accent}>
       <header className="topbar">
-        <div className="brand"><div className="brand-mark"><Trophy size={22}/></div><div><strong>جیجه فوتبال</strong><span>JIJA FOOTBALL</span></div></div>
-        <div className="topbar-actions"><span className="online-indicator"><i/> آنلاین</span><button className="icon-button" aria-label="تازه‌سازی" onClick={loadData}><RefreshCw size={18}/></button></div>
+        <div className="brand"><div className="brand-mark"><Trophy size={26}/></div><div><strong>جیجه فوتبال</strong><span>JIJA FOOTBALL</span></div></div>
+        <div className="topbar-actions"><span className="online-indicator"><i/> آنلاین</span><button className="icon-button theme-toggle" aria-label={mode === "light" ? "فعال‌سازی حالت تاریک" : "فعال‌سازی حالت روشن"} onClick={() => saveMode(mode === "light" ? "dark" : "light")}>{mode === "light" ? <Moon size={24}/> : <Sun size={24}/>}</button></div>
       </header>
       <main className="content">
         {message && <div className="notice-bar"><span>{message}</span><button onClick={() => setMessage("")}><X size={15}/></button></div>}
@@ -539,13 +547,17 @@ export default function App() {
           </>}
         </section>}
 
+        {active === "menu" && <section className="menu-page">
+          <PageTitle eyebrow="بخش‌های برنامه" title="فهرست" description="به امکانات تکمیلی و تنظیمات برنامه دسترسی داشته باش."/>
+          <div className="menu-grid">{MENU_ITEMS.map(({id,title,description,icon:Icon})=><button className="menu-card" key={id} onClick={()=>setActive(id)}><span className="menu-card-icon"><Icon size={27}/></span><span><strong>{title}</strong><small>{description}</small></span><ChevronLeft size={21}/></button>)}</div>
+        </section>}
         {active === "stats" && <section className="stats-page">
           <PageTitle eyebrow="گزارش و آمار" title="جدول و گلزنان" description="جدول رده‌بندی و آمار بازیکنان هر رقابت را مشاهده کن."/>
           <div className="competition-picker"><Field label="انتخاب رقابت"><select value={selectedCompetition?.id || ""} onChange={e=>{ const c=competitions.find(x=>x.id===e.target.value); if(c){setSelectedCompetition(c);loadCompetitionDetails(c);} }}><option value="">انتخاب لیگ یا جام</option>{competitions.map(c=><option key={c.id} value={c.id}>{c.title}</option>)}</select></Field></div>
           {selectedCompetition ? <><StandingsTable rows={standings}/><div className="section-heading"><div><span className="eyebrow">رتبه‌بندی مهاجمان</span><h2>جدول گلزنان</h2></div></div><ScorersList rows={scorers}/></> : <Empty icon={Table2} title="رقابتی انتخاب نشده" detail="برای مشاهده جدول و گلزنان، ابتدا یک لیگ یا جام را انتخاب کن." action={<button className="primary-button" onClick={() => setActive("competitions")}>مشاهده رقابت‌ها</button>}/>}
         </section>}
 
-        {active === "account" && <section className="account-page">
+        {active === "settings" && <section className="account-page">
           <PageTitle eyebrow="تنظیمات شخصی" title="حساب کاربری" description="ورود، امنیت حساب و ظاهر برنامه را مدیریت کن."/>
           <Panel className="settings-panel"><div className="setting-heading"><span className="setting-icon"><UserRound size={20}/></span><div><strong>حساب جیجه فوتبال</strong><small>{user ? (isPlatformAdmin ? "مدیر کل سامانه · " + (user.email || "") : (user.email || "حساب فعال")) : "برای مدیریت آنلاین وارد حساب شو."}</small></div></div>
             {user ? <div className="auth-actions"><p className="auth-status">حساب فعال است. اطلاعات شما با دسترسی‌های تعریف‌شده در سرور ذخیره می‌شود.</p><p className="account-id">شناسه حساب برای اعطای دسترسی مدیر: <code>{user.id}</code></p><button className="secondary-button" onClick={signOut}><LogOut size={15}/> خروج از حساب</button></div> : <form className="auth-form" onSubmit={signIn}><Field label="نام کامل (برای ثبت‌نام)"><input value={fullName} onChange={e=>setFullName(e.target.value)} placeholder="نام شما"/></Field><Field label="ایمیل"><input type="email" value={email} onChange={e=>setEmail(e.target.value)} placeholder="name@example.com" required/></Field><Field label="رمز عبور"><input type="password" value={password} onChange={e=>setPassword(e.target.value)} placeholder="حداقل ۸ حرف" minLength="8" required/></Field><div className="auth-actions"><button className="primary-button" type="submit" disabled={authBusy || !authReady}>{authBusy ? "لطفاً صبر کن..." : "ورود"}</button><button className="secondary-button" type="button" onClick={signUp} disabled={authBusy || !authReady}>ساخت حساب جدید</button></div></form>}
@@ -557,7 +569,7 @@ export default function App() {
           <Panel className="security-note"><Shield size={17}/><div><strong>حفاظت اطلاعات</strong><p>اطلاعات رقابت‌ها و تیم‌ها با سیاست‌های دسترسی پایگاه داده محافظت می‌شود. کلید محرمانه سرور در برنامه قرار ندارد.</p></div></Panel>
         </section>}
       </main>
-      <nav className="bottom-nav">{NAV.map(({id,title,icon:Icon})=><button key={id} className={active===id?"nav-item active":"nav-item"} onClick={()=>{setActive(id);if(id!=="competitions")setSelectedCompetition(null);if(id!=="teams")setSelectedTeam(null);if(id!=="matches")setSelectedMatch(null);}}><Icon size={20}/><span>{title}</span></button>)}</nav>
+      <nav className="bottom-nav">{NAV.map(({id,title,icon:Icon})=><button key={id} className={active===id || (id==="menu" && ["stats","settings"].includes(active))?"nav-item active":"nav-item"} onClick={()=>{setActive(id);if(id!=="competitions")setSelectedCompetition(null);if(id!=="teams")setSelectedTeam(null);if(id!=="matches")setSelectedMatch(null);}}><Icon size={24}/><span>{title}</span></button>)}</nav>
     </div>
   );
 }
