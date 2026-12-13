@@ -288,6 +288,9 @@ export default function App() {
         }
         makeRoundRobin(groups[i], groupName, "مرحله گروهی - ");
       }
+    } else if (selectedCompetition.format === "single_match") {
+      if (list.length !== 2) { notify("برای مسابقه تک‌بازی باید دقیقاً دو تیم ثبت شده باشد."); return; }
+      fixtures.push({ competition_id: selectedCompetition.id, home_team_id: list[0].id, away_team_id: list[1].id, round_name: "مسابقه نهایی", match_number: 1, match_date: base.toISOString(), venue, status: "scheduled", created_by: user.id });
     } else if (selectedCompetition.format === "knockout") {
       const bracketSize = 2 ** Math.ceil(Math.log2(list.length));
       if (bracketSize !== list.length) { notify("برای قرعه‌کشی حذفی، تعداد تیم‌ها باید ۲، ۴، ۸، ۱۶ یا ۳۲ باشد."); return; }
