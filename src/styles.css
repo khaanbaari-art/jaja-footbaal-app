@@ -133,3 +133,26 @@ input[type=file]{padding:10px;background:var(--page);border:1px dashed var(--bor
 /* Consistent larger iconography across the app */
 .app-shell button svg{min-width:20px;min-height:20px}
 .app-shell button.icon-button svg,.app-shell .nav-item svg{min-width:25px;min-height:25px}
+
+
+/* Jija identity, request moderation and support */
+.brand-mark{overflow:hidden;background:#fff;padding:5px}
+.brand-mark img{width:100%;height:100%;object-fit:contain;display:block}
+.app-shell[data-mode="dark"] .brand-mark{background:#fff}
+.whatsapp-support{display:flex;align-items:center;justify-content:center;gap:10px;width:100%;min-height:48px;margin-top:12px;padding:10px 14px;border-radius:13px;background:#168b58;color:#fff;text-decoration:none;font:700 12px 'Vazirmatn'}
+.whatsapp-support svg:last-child{margin-right:auto}
+.team-request-row,.my-team-request-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 0;border-bottom:1px solid var(--border)}
+.team-request-row:last-child,.my-team-request-row:last-child{border-bottom:0}
+.team-request-row .admin-user-actions{flex-direction:row;align-items:center;flex-wrap:wrap}
+.team-request-row .primary-button,.team-request-row .secondary-button{font-size:9px;padding:7px 10px;white-space:nowrap}
+.my-team-request-row>div{min-width:0;display:grid;gap:3px}
+.my-team-request-row strong{font-size:11px;color:var(--text)}
+.my-team-request-row small{font-size:9px;color:var(--muted)}
+.request-status{font-size:9px;font-weight:700;border-radius:20px;padding:6px 9px;white-space:nowrap}
+.request-pending{background:#fff1d8;color:#98621a}
+.request-approved{background:#e1f5e8;color:#267448}
+.request-rejected{background:#fae6e6;color:#b44747}
+.app-shell[data-mode="dark"] .request-pending{background:#4b3a25;color:#f3c27e}
+.app-shell[data-mode="dark"] .request-approved{background:#244b35;color:#9de2b2}
+.app-shell[data-mode="dark"] .request-rejected{background:#512d30;color:#f0a6aa}
+@media(max-width:430px){.team-request-row{align-items:flex-start;flex-direction:column}.team-request-row .admin-user-actions{width:100%;justify-content:flex-start}.team-request-row .admin-user-actions button{flex:1}.my-team-request-row{align-items:flex-start;flex-direction:column}}
