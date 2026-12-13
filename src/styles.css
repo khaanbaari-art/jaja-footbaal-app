@@ -156,3 +156,14 @@ input[type=file]{padding:10px;background:var(--page);border:1px dashed var(--bor
 .app-shell[data-mode="dark"] .request-approved{background:#244b35;color:#9de2b2}
 .app-shell[data-mode="dark"] .request-rejected{background:#512d30;color:#f0a6aa}
 @media(max-width:430px){.team-request-row{align-items:flex-start;flex-direction:column}.team-request-row .admin-user-actions{width:100%;justify-content:flex-start}.team-request-row .admin-user-actions button{flex:1}.my-team-request-row{align-items:flex-start;flex-direction:column}}
+
+/* Independent settings sections */
+.settings-shortcuts{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:16px 0}
+.settings-shortcut{display:flex;align-items:center;gap:11px;min-height:82px;padding:14px;border:1px solid var(--border);border-radius:17px;background:var(--panel);color:var(--text);text-align:right;box-shadow:0 5px 18px #00000008;cursor:pointer}
+.settings-shortcut>span:nth-child(2){display:grid;gap:5px;flex:1;min-width:0}
+.settings-shortcut strong{font-size:13px;font-weight:800}
+.settings-shortcut small{font-size:10px;line-height:1.6;color:var(--muted)}
+.settings-shortcut>svg:last-child{flex:none;color:var(--muted)}
+.settings-shortcut .setting-icon{width:42px;height:42px;flex:none}
+.settings-shortcut:active{transform:scale(.985)}
+@media(max-width:390px){.settings-shortcuts{grid-template-columns:1fr}.settings-shortcut{min-height:70px}}
