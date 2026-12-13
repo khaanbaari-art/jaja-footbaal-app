@@ -6,16 +6,21 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "android:sync": "npm run build && cap sync android",
+    "android:add": "cap add android"
   },
   "dependencies": {
     "@supabase/supabase-js": "2.117.3",
     "react": "19.1.0",
     "react-dom": "19.1.0",
-    "lucide-react": "0.468.0"
+    "lucide-react": "0.468.0",
+    "@capacitor/core": "8.6.3"
   },
   "devDependencies": {
     "@vitejs/plugin-react": "4.3.4",
-    "vite": "6.0.7"
+    "vite": "6.0.7",
+    "@capacitor/cli": "8.6.3",
+    "@capacitor/android": "8.6.3"
   }
 }
