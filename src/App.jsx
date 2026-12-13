@@ -60,6 +60,8 @@ export default function App() {
   const [competitions, setCompetitions] = useState([]);
   const [matches, setMatches] = useState([]);
   const [news, setNews] = useState([]);
+  const [managedUsers, setManagedUsers] = useState([]);
+  const [userSearch, setUserSearch] = useState("");
   const [selectedTeam, setSelectedTeam] = useState(null);
   const [selectedCompetition, setSelectedCompetition] = useState(null);
   const [registeredTeams, setRegisteredTeams] = useState([]);
@@ -132,6 +134,14 @@ export default function App() {
   }, [user?.id]);
   useEffect(() => {
     let alive = true;
+    if (!isPlatformAdmin) { setManagedUsers([]); return; }
+    supabase.from("profiles").select("id,full_name,phone,account_status,created_at").order("created_at", { ascending: false }).limit(200).then(({ data, error }) => {
+      if (alive && !error) setManagedUsers(data || []);
+    });
+    return () => { alive = false; };
+  }, [isPlatformAdmin]);
+  useEffect(() => {
+    let alive = true;
     if (!user || !selectedCompetition) { setCompetitionRole(null); return; }
     supabase.from("competition_memberships").select("role").eq("competition_id", selectedCompetition.id).eq("user_id", user.id).maybeSingle().then(({ data }) => {
       if (alive) setCompetitionRole(data?.role || null);
@@ -195,6 +205,14 @@ export default function App() {
     });
     return () => { alive = false; };
   }, [user?.id, selectedMatch?.id]);
+  const toggleUserStatus = async profile => {
+    if (!isPlatformAdmin || profile.id === user?.id) return;
+    const nextStatus = profile.account_status === "active" ? "suspended" : "active";
+    const { error } = await supabase.from("profiles").update({ account_status: nextStatus }).eq("id", profile.id);
+    if (error) { notify("تغییر وضعیت حساب ناموفق بود: " + error.message); return; }
+    setManagedUsers(old => old.map(row => row.id === profile.id ? { ...row, account_status: nextStatus } : row));
+    notify(nextStatus === "active" ? "حساب کاربر فعال شد." : "دسترسی کاربر به سامانه تعلیق شد.");
+  };
   const signIn = async e => {
     e.preventDefault(); setAuthBusy(true); setAuthMessage("");
     const { error } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
@@ -533,6 +551,7 @@ export default function App() {
             {user ? <div className="auth-actions"><p className="auth-status">حساب فعال است. اطلاعات شما با دسترسی‌های تعریف‌شده در سرور ذخیره می‌شود.</p><p className="account-id">شناسه حساب برای اعطای دسترسی مدیر: <code>{user.id}</code></p><button className="secondary-button" onClick={signOut}><LogOut size={15}/> خروج از حساب</button></div> : <form className="auth-form" onSubmit={signIn}><Field label="نام کامل (برای ثبت‌نام)"><input value={fullName} onChange={e=>setFullName(e.target.value)} placeholder="نام شما"/></Field><Field label="ایمیل"><input type="email" value={email} onChange={e=>setEmail(e.target.value)} placeholder="name@example.com" required/></Field><Field label="رمز عبور"><input type="password" value={password} onChange={e=>setPassword(e.target.value)} placeholder="حداقل ۸ حرف" minLength="8" required/></Field><div className="auth-actions"><button className="primary-button" type="submit" disabled={authBusy || !authReady}>{authBusy ? "لطفاً صبر کن..." : "ورود"}</button><button className="secondary-button" type="button" onClick={signUp} disabled={authBusy || !authReady}>ساخت حساب جدید</button></div></form>}
             {authMessage && <p className="auth-message">{authMessage}</p>}
           </Panel>
+          {isPlatformAdmin && <Panel className="admin-users-panel"><div className="panel-heading"><div><span className="eyebrow">مدیریت مرکزی</span><h2>مدیریت کاربران ({managedUsers.length})</h2></div><Users size={19}/></div><div className="search-box"><Search size={16}/><input value={userSearch} onChange={e=>setUserSearch(e.target.value)} placeholder="جستجوی نام، شماره یا شناسه کاربر..."/></div><div className="admin-user-list">{managedUsers.filter(row => [row.full_name,row.phone,row.id].some(value => (value || "").toLowerCase().includes(userSearch.trim().toLowerCase()))).map(row=><div className="admin-user-row" key={row.id}><div className="admin-user-copy"><strong>{row.full_name || "کاربر بدون نام"}</strong><small>{row.phone || "شماره ثبت نشده"}</small><code>{row.id}</code></div><div className="admin-user-actions"><span className={row.account_status==="active"?"user-status active":"user-status suspended"}>{row.account_status==="active"?"فعال":"تعلیق‌شده"}</span><button className="secondary-button" disabled={row.id===user?.id} onClick={()=>toggleUserStatus(row)}>{row.account_status==="active"?"تعلیق":"فعال‌سازی"}</button></div></div>)}</div><p className="muted-note">برای امنیت، حساب مدیر کل فعلی از همین صفحه قابل تعلیق نیست. کاربران تعلیق‌شده نمی‌توانند اطلاعات رقابت‌ها را مدیریت کنند.</p></Panel>}
           <Panel className="settings-panel"><div className="setting-heading"><span className="setting-icon"><Sun size={20}/></span><div><strong>حالت نمایش</strong><small>تم روشن یا تاریک برنامه</small></div></div><div className="mode-options"><button className={mode==="light"?"mode-option selected":"mode-option"} onClick={()=>saveMode("light")}><Sun size={18}/> روشن {mode==="light"&&<Check size={15}/>}</button><button className={mode==="dark"?"mode-option selected":"mode-option"} onClick={()=>saveMode("dark")}><Moon size={18}/> تاریک {mode==="dark"&&<Check size={15}/>}</button></div></Panel>
           <Panel className="settings-panel"><div className="setting-heading"><span className="setting-icon"><Palette size={20}/></span><div><strong>رنگ‌بندی برنامه</strong><small>هشت رنگ قابل انتخاب</small></div></div><div className="theme-grid">{THEMES.map(t=><button key={t.id} className={accent===t.id?"theme-choice selected":"theme-choice"} onClick={()=>saveAccent(t.id)}><span className="color-dot" style={{background:t.color}}>{accent===t.id&&<Check size={16}/>}</span><span>{t.name}</span></button>)}</div></Panel>
           <Panel className="security-note"><Shield size={17}/><div><strong>حفاظت اطلاعات</strong><p>اطلاعات رقابت‌ها و تیم‌ها با سیاست‌های دسترسی پایگاه داده محافظت می‌شود. کلید محرمانه سرور در برنامه قرار ندارد.</p></div></Panel>
