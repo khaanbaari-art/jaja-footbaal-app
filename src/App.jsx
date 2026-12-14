@@ -365,7 +365,8 @@ export default function App() {
     const existing = matches.filter(m => m.competition_id === selectedCompetition.id);
     if (existing.length && !window.confirm("برای این رقابت مسابقه ثبت شده است. برنامه جدید اضافه شود؟")) return;
     const list = registeredTeams.map(x => x.team).filter(Boolean);
-    const base = fixtureDate ? new Date(`${fixtureDate}T${fixtureTime || "16:00"}:00`) : new Date();
+    const today = new Date(); const todayLocal = `${today.getFullYear()}-${String(today.getMonth()+1).padStart(2,"0")}-${String(today.getDate()).padStart(2,"0")}`;
+    const base = new Date(`${fixtureDate || todayLocal}T${fixtureTime || "16:00"}:00`);
     const venue = fixtureVenue.trim() || selectedCompetition.venue || null;
     const fixtures = [];
     const makeRoundRobin = (items, groupName = null, prefix = "") => {
@@ -491,7 +492,8 @@ export default function App() {
     const home = registeredTeams.find(x=>x.team?.id===manualHomeTeamId)?.team;
     const away = registeredTeams.find(x=>x.team?.id===manualAwayTeamId)?.team;
     if (!home || !away) { notify("تیم انتخاب‌شده در این رقابت ثبت نشده است."); return; }
-    const scheduled = manualMatchDateTime ? new Date(manualMatchDateTime) : (fixtureDate ? new Date(`${fixtureDate}T${fixtureTime || "16:00"}:00`) : new Date());
+    const now = new Date(); const todayLocal = `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,"0")}-${String(now.getDate()).padStart(2,"0")}`;
+    const scheduled = manualMatchDateTime ? new Date(manualMatchDateTime) : new Date(`${fixtureDate || todayLocal}T${fixtureTime || "16:00"}:00`);
     const { error } = await supabase.from("matches").insert({ competition_id:selectedCompetition.id, home_team_id:home.id, away_team_id:away.id, round_name:manualRoundName.trim() || "قرعه‌کشی دستی", match_number:matches.filter(m=>m.competition_id===selectedCompetition.id).length+1, match_date:scheduled.toISOString(), venue:fixtureVenue.trim() || selectedCompetition.venue || null, status:"scheduled", created_by:user.id });
     if (error) { notify("ثبت مسابقه دستی ناموفق بود: " + error.message); return; }
     setManualHomeTeamId(""); setManualAwayTeamId(""); setManualMatchDateTime("");
