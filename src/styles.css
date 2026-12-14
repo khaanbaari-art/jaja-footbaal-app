@@ -189,3 +189,7 @@ input[type=file]{padding:10px;background:var(--page);border:1px dashed var(--bor
 .manual-draw .panel-heading{margin:0}
 .manual-draw .secondary-button{align-self:flex-start}
 @media(max-width:520px){.competition-admin-actions{flex-direction:column}.competition-admin-actions .danger-action{width:100%}.match-side strong,.compact-match-team strong{max-width:92px;font-size:.82rem}.team-badge{box-shadow:0 1px 4px #00000012}}
+
+.scorer-team,.event-team-line{display:inline-flex;align-items:center;gap:6px}
+.scorer-team small{display:inline}
+.event-team-line{margin-top:4px}
